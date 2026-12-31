@@ -1,6 +1,6 @@
 # SagaViewer 설계 문서
 
-이 문서와 `design/` 폴더의 상세 설계만 보고 프로그램을 처음부터 다시 만들 수 있습니다. 기준 버전은 1.4.0입니다.
+이 문서와 `design/` 폴더의 상세 설계만 보고 프로그램을 처음부터 다시 만들 수 있습니다. 기준 버전은 1.5.0입니다.
 
 ## 0. 다시 만드는 사람(또는 AI 세션)에게
 
@@ -76,9 +76,10 @@ engine/
   cli.mjs  cli-back.mjs  node-files.mjs    명령줄 확인용
   java/parse.js  java/spring.js  java/sql.js  java/model.js  java/beans.js
   java/dynamic.js  java/params.js   MyBatis 조건과 받는 값
-  ui.js            화면에서 조건을 켜고 끌 때 쓰는 함수
+  java/shape.js    SQL 한 문장의 짜임새 ("SQL 분석" 창)
+  ui.js            화면에서 조건을 켜고 끌 때와 SQL 분석 창에서 쓰는 함수
 frontend/
-  index.html  style.css  app.js  describe.js  graph.js  vendor/
+  index.html  style.css  app.js  describe.js  graph.js  popup.js  vendor/
 dev-server.mjs   브라우저로 화면을 확인하는 개발용 서버 (포트 5199)
 test/            엔진 테스트와 예제 프로젝트(complex, backend)
 winres/          아이콘, 버전 정보
@@ -406,6 +407,11 @@ AOP 설정으로 트랜잭션을 한꺼번에 적용하는 프로젝트에서는
 - state를 읽는 연결(reducer → 화면)은 옵션으로 켭니다.
 - 한 번 누르면 설명, 두 번 누르면 그 노드 기준으로 다시 그립니다. 확대, 축소, 끌기를 지원합니다.
 
+### SQL 분석 창과 폭 조절 `popup.js`
+
+- SQL을 우클릭하면 `SQL 분석` 메뉴가 나옵니다. 창은 하나만 띄우고, 제목을 끌어 옮기고 가장자리 여덟 곳을 끌어 크기를 바꿉니다. 테이블과 조인 조건, 찾는 조건, 바꾸는 값, 서브쿼리, 살펴볼 곳을 보여 주며, 조건을 켜고 끄면 다시 분석합니다.
+- 흐름 탭의 왼쪽 목록과 오른쪽 설명, 소스 창, SQL 분석 창의 안쪽 경계는 끌어서 폭을 바꿉니다. 크기와 위치는 설정에 기억합니다. 자세한 것은 `design/3-screen.md` 3.10에 있습니다.
+
 ### 설명 `describe.js`
 
 step 트리를 순서 있는 한국어 문장으로 바꿉니다. 예: "오면 실행 (진행 중이던 이전 실행은 취소)", "서버 호출 GET /order". saga, 액션, 메서드 이름은 누르면 이동하고, 회색 `파일:줄`을 누르면 소스가 열립니다. 소스 글자는 반드시 이스케이프합니다.
@@ -510,7 +516,7 @@ step 트리를 순서 있는 한국어 문장으로 바꿉니다. 예: "오면 �
 
 안쪽 단계가 서버 호출 하나뿐인 함수는 한 줄로 줄입니다. 다른 saga나 메서드의 내용은 "안쪽 단계 보기"로 접어 두고, 펼칠 때 만듭니다.
 
-단축키는 Ctrl+O(폴더 열기), Ctrl+F(검색), Esc(소스 닫기)입니다. 강조 버튼은 "폴더 열기" 하나만 씁니다.
+단축키는 Ctrl+O(폴더 열기), Ctrl+F(검색), Esc(메뉴 → 소스 → SQL 분석 창 순으로 닫기)입니다. 강조 버튼은 "폴더 열기" 하나만 씁니다.
 
 ## 11. 보안
 
@@ -572,7 +578,7 @@ go build -trimpath -tags "desktop,production,wv2runtime.error" -ldflags "-s -w -
 - 실제 대형 프로젝트로 검증하면서 미확인 항목을 줄이는 작업이 남아 있습니다.
 - 후보: 두 분석 결과 비교, 라이브러리 동작을 설정 파일로 추가하는 기능.
 
-**1.4.0에서 확인한 한계** (다시 만들 때 고쳐도 되지만, 기준 예제의 결과는 바뀌면 안 됩니다)
+**1.5.0에서 확인한 한계** (다시 만들 때 고쳐도 되지만, 기준 예제의 결과는 바뀌면 안 됩니다)
 
 | 형태 | 지금 결과 |
 |---|---|
@@ -664,6 +670,7 @@ go build -trimpath -tags "desktop,production,wv2runtime.error" -ldflags "-s -w -
 - SQL 테이블 추출과 Java 최신 문법
 - `toString`, `constructor` 같은 이름의 메서드, 액션, 폴더, 테이블이 있어도 멈추지 않고 결과를 넘길 수 있다
 - MyBatis와 iBATIS의 조건을 켜고 끈 SQL, 받는 값의 출처, 조건이 비면 전체를 바꾸는 SQL
+- SQL 한 문장의 테이블, 조인 조건, 찾는 조건, 바꾸는 값, 서브쿼리와 살펴볼 곳. 깨진 문장에서 멈추지 않는다
 
 **Go**
 
