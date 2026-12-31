@@ -1,6 +1,87 @@
 # 1. 프론트 분석 엔진 상세 설계
 
-`DESIGN.md` 5~7장을 그대로 재현하기 위한 규칙입니다. 표에 적은 이름, 숫자, 문구는 모두 결과에 영향을 주므로 바꾸지 않습니다. 파일은 순수 ES 모듈이고 외부 의존은 `@babel/parser`뿐입니다.
+`DESIGN.md` 5~7장을 그대로 재현하기 위한 규칙입니다. **1.0의 순서대로 만들고, 단계마다 오른쪽 칸을 확인한 뒤 넘어가세요.** 표에 적은 이름, 숫자, 문구는 모두 결과에 영향을 주므로 바꾸지 않습니다. 순수 ES 모듈이고 외부 의존은 `@babel/parser`뿐입니다.
+
+## 1.0 만드는 순서와 뼈대
+
+| 순서 | 만들 것 | 끝났는지 확인 |
+|---|---|---|
+| 1 | `values.js` (1.1) | `show(concat([lit('/a/'), sym('id')]))`가 `/a/{id}` |
+| 2 | `project.js` (1.2) | `'.'`, 별칭, `require.context`, 일부만 아는 경로가 파일로 풀림 |
+| 3 | `interp.js`의 모듈, 식, 문장, 함수 (1.3) | `names.reduce(…)`로 만든 액션 이름이 `lit`으로 나옴 |
+| 4 | `effects.js`, `libs.js`의 axios와 `redux-saga` (1.4, 1.5) | `takeLatest('A', w)`에서 `A → w → GET /주소` |
+| 5 | saga 키와 인스턴스 (1.3) | 팩토리로 만든 saga 둘이 섞이지 않음 |
+| 6 | `analyze.js`의 시작점, 화면, reducer (1.6) | `6-example-front.md`의 saga, 액션 표 |
+| 7 | 범용 액션 펼치기, 합치기, 이름 (1.6) | 같은 문서의 `handle ⟨…⟩` 두 줄 |
+| 8 | 추정 시작점, 미확인, 점검, 구조 요약 (1.6) | 같은 문서 전체 |
+| 9 | 콜백, 화면 안 컴포넌트, Map과 Set, 한도 (1.3, 1.4) | `5-cases.md`의 프론트 사례 전부 |
+
+내보내는 함수:
+
+```
+values.js   LIMIT setCutHandler onCut dict lit UNDEF sym obj arr creator native isLit isStr isFn union alts concat show fnName
+project.js  parseSource(path, text) → { ast } | { error }
+            class Project(files) { files, resolve(from, spec), rootOf, glob, matching(from, parts), context(from, dir, deep, re) }
+interp.js   walk(node, visit)  isFnNode  strip(node)  hasOrigin(v, origin)  fileName(file)  class Interp(project)
+effects.js  EFFECTS  makeEffect(op, args, node, sc)  runEffect(I, effect)
+libs.js     callExternal(I, ext, args, node, sc)  callMethod(I, 값, 이름, args, node, sc) → 값 | undefined  collection(kind, from)  bindMap  isKnownPure
+steps.js    eachStep(steps, fn, ctx)
+analyze.js  analyze(files, onProgress) → model
+```
+
+값의 필드(1.1의 `k`마다):
+
+```
+lit{v} sym{name, origin, undef?, isType?, miss?} tpl{parts} union{alts} obj{props: Map, open, dyn?, dynKeys?, cls?, action?, types?, rs?, own?}
+arr{items, many?, open?, coll?} fn{node, scope, name, alias, gen, async, self, bound, made, home, owner, extra} iter{fn, args} effect{op, args, node, sc}
+creator{type, prepare?} native{name, call(args, node, sc), extra?} ext{mod, path} ns{m} state{path, rec} rstate{path} cmp{types}
+class{node, scope, name, parent, methods, extra, inner} reducer{cases, how, name} combined{map} selector{deps, fn, shape} connector{mapState, mapDispatch} chan{types}
+액션 이름 하나 = { t: 이름 } | { re: 정규식, label } | { any: true }
+변수 범위 sc = { vars: Map(이름 → { v, decl, imp, busy, depth }), parent, file, made, frame?, mod? }
+```
+
+`many`는 "이 항목이 몇 개든 있을 수 있음", `made`는 "함수 안에서 만들어짐", `rs`는 "reducer의 state를 펼친 객체"입니다.
+
+실행 문맥 `cur`는 `{ kind: module | owner | saga | reducer, name, steps, inst, ran, red, … }`이고, 아래 네 가지가 뼈대입니다.
+
+```
+emit(step)        cur.steps 에 넣는다
+nested(fn)        cur.steps 를 새 배열로 바꿔 fn 을 돌리고 그 배열을 돌려준다        // if, try, loop, 갈래
+withCur(cur, fn)  cur 를 바꾸고 stack = [], fuel = LIMIT.fuel 로 시작해 돌린 뒤 되돌린다
+                  계산량 초과나 스택 넘침 → 한도 기록 + cur.truncated, 다른 오류 → crashes 에 남기고 계속
+cond              조건이나 반복 안이면 1 이상. 대입할 때 기존 값과 union 할지 정한다
+```
+
+saga 인스턴스를 얻는 과정:
+
+```
+saga(fn, args):
+  base = fnKey(fn);  act = 받은 액션인 인자
+  key  = base + '(' + args.map(a => 액션 이름을 안 쓰는 함수로 이미 알려졌고 a 가 액션이면 '' 아니면 sig(a)) + ')'
+  있으면 그대로 돌려준다
+  back = loopBack(base, args);  있으면 back                       // 끝나지 않는 재귀
+  같은 함수가 LIMIT.instances 개를 넘었거나 60단계보다 깊으면 cutSaga   // 다른 saga 로 잇지 않는다
+  inst = 새 인스턴스;  먼저 표에 넣는다                              // 자기 자신을 부르는 saga
+  withCur(saga 문맥, () => 제너레이터를 일반 함수처럼 끝까지 실행)
+  처음이면: action.type 을 읽었는지 기억하고, 안 읽었으면 액션을 뺀 키로도 등록한다
+
+loopBack(base, args):   A = 지금 쌓인 saga 들
+  q = base 가 나온 마지막 위치, p = 그 앞의 위치.  A[p..q) 와 A[q..끝) 의 base 순서가 같지 않으면 없음
+  A 가 60개를 넘으면 A[q];  겹(A[p].args) < 겹(A[q].args) < 겹(args) 이면 A[q];  아니면 없음
+```
+
+범용 액션 펼치기:
+
+```
+반복 (새로 생기는 것이 없을 때까지, 최대 LIMIT.rounds):
+  액션을 받은 worker 연결(binding) 중 inst.needsAct 인 것마다, 받는 액션 이름마다, 발행한 내용(acts)마다
+    같은 (binding, 이름, 내용)은 한 번만
+    site = 발행 위치 + 이름.  지나온 길에 같은 site 가 둘 있고 겹이 계속 늘면 건너뛴다
+    받은 액션 자리에 실제 내용을 넣어 saga() 를 다시 부른다
+    새 인스턴스에 variantOf, variantLabel.  binding 의 step 과 발행한 step 에 variants 를 단다
+```
+
+실제 앱을 흉내 내는 것이 아니라 **일어날 수 있는 일을 모으는 것**이 목적입니다. 막히면 "확정할 수 없으면 양쪽 다", "모르면 이름만 남기고 미확인에", "한도를 넘으면 알린다" 세 가지로 판단합니다.
 
 ## 1.1 값 `values.js`
 
