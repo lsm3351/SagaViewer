@@ -29,6 +29,7 @@ beans.js    CALLBACK  isPart(타입 이름)  roleOf(메서드 이름)  roleOfTyp
             class Beans(S) { list, byName, build, classOf, want, match, forType, forPart, pick, wired(c) → Map(필드 → 값), callbacks(c), report }
 dynamic.js  parseDynamic(body, at, find)  render(nodes, on) → [{ s, n }]  lines  plain  eachNode  isDynamic  namesIn     // 화면에서도 쓴다
 params.js   readConditions(S)  whereOf(sql)
+shape.js    shape(sql) → { kind, blocks } | null     // 화면의 SQL 분석 창에서만 쓴다
 spring.js   class Spring(files, 파일 번호 시작값) { load(onProgress), entries(), rest(), list, stmts, … }
 model.js    analyzeBack(files, offset, onProgress) → back   linkApis(model)
 ```
@@ -236,6 +237,40 @@ SQL 정보: `{ id, name(짧은 namespace.id), kind, tables: [{ name, w, when }],
 | 인터페이스가 없고 `parameterType`만 | 그 클래스의 필드, 단순 타입이면 `넘긴 값` |
 
 `foreach`의 항목과 `<bind>` 이름, `_`로 시작하는 이름, `arg0`/`param1`은 뺍니다. 소스에 없는 상위 클래스가 있거나 `Map`이면 없다고 단정하지 않습니다.
+
+### SQL 한 문장의 짜임새 `shape.js`
+
+"SQL 분석" 창이 지금 켜진 조건의 SQL을 넣어 부릅니다. 결과 모델에는 넣지 않습니다.
+
+```
+토큰: 주석(버림)  '문자열'  "이름"  `이름`  #{…} ${…} #x# $x$  낱말  숫자  (+)  <= >= <> != ||  그 밖의 한 글자.  괄호 깊이 d 를 단다
+시작이 SELECT WITH INSERT UPDATE DELETE MERGE REPLACE 가 아니면 null
+block(a, b, 제목):
+  WITH 는 이름마다 block("WITH 이름") 을 부르고 나머지를 이어서.  전체가 괄호면 벗긴다
+  UNION [ALL] MINUS EXCEPT INTERSECT 로 나뉘면 조각마다 block("N번째 조회")
+  같은 깊이의 낱말로 절을 나눈다. CASE … END 안의 WHEN 은 절이 아니다. MERGE 의 WHEN 부터는 한 덩어리
+  블록 = { title, kind, cols: [{ text, sub }], distinct, from, where, sets, group, having, order, start, connect, when, limit, hints }
+  괄호 뒤가 SELECT 나 WITH 면 block("서브쿼리 N (자리, 별칭)"). 자리는 조회하는 값 안·테이블 자리·조건 안·바꾸는 값 안·묶은 조건 안·넣는 값
+```
+
+- `from`: `{ how, name, alias, on, using, sub, fn }`. `how`는 `FROM`, `,`, `LEFT JOIN`(`OUTER`는 뺌), `UPDATE`, `DELETE`, `INSERT`, `MERGE`, `USING`.
+- `where`: `AND`로 나눈 조건 `{ text, refs, or, sub, join, always }`. `BETWEEN x AND y`와 `CASE` 안의 `AND`는 나누지 않습니다. 같은 깊이에 `OR`가 있으면 **나누지 않고 한 덩어리**로 둡니다. `refs`는 `별칭.`으로 가리킨 테이블, `join`은 두 테이블을 `=`로 잇는 조건, `always`는 `1 = 1`입니다.
+- `sets`: UPDATE의 `칸 = 값`, INSERT의 칸과 값. `INSERT … SELECT`는 조회하는 값을 짝지웁니다.
+
+살펴볼 곳(`hints`, 문구 그대로):
+
+| 수준 | 조건 | 문구 |
+|---|---|---|
+| warn | UPDATE, DELETE에 `1 = 1`이 아닌 조건이 없음 | `WHERE 조건이 없어 테이블 전체를 수정합니다.` (삭제) |
+| warn | 어느 조건으로도 첫 테이블과 이어지지 않는 테이블. `CROSS JOIN`, `DUAL`, 테이블 함수는 뺌. 별칭 없는 칸끼리 비교하는 조건이 있으면 말하지 않음 | `X 을(를) Y 와(과) 잇는 조건이 보이지 않습니다. 줄 수가 곱으로 늘어날 수 있습니다.` |
+| info | LEFT JOIN한 테이블의 칸을 WHERE에서 비교. `IS NULL`, `NVL COALESCE IFNULL`, `(+)`, OR는 뺌 | `LEFT JOIN한 X 의 칸을 WHERE에서 비교합니다(조건). 짝이 없는 줄이 빠져 INNER JOIN과 같아질 수 있습니다.` |
+| info | 비교하는 **왼쪽 칸**에 함수를 씌움. 값 쪽의 함수는 괜찮음 | `X 칸에 TO_CHAR() 를 씌워 비교합니다. 그 칸의 인덱스를 쓰지 못할 수 있습니다.` |
+| info | `LIKE '%…`, `LIKE CONCAT('%'` | `앞에 %가 붙은 LIKE 입니다(조건). 인덱스를 쓰지 못할 수 있습니다.` |
+| info | `NOT IN (SELECT` | `NOT IN 서브쿼리의 결과에 NULL이 있으면 한 줄도 나오지 않습니다. NOT EXISTS로 바꿀 수 있는지 보세요.` |
+| info | `*`, `a.*`. `COUNT(*)`는 뺌 | `* 로 모든 칸을 조회합니다. 필요한 칸만 적으면 읽는 양이 줄어듭니다.` |
+| info | 조회하는 값 안의 서브쿼리 | `조회하는 값 안에 서브쿼리가 있습니다. 결과 줄마다 실행될 수 있습니다.` |
+
+씌운 함수로 보는 이름: `TO_CHAR TO_DATE TO_NUMBER SUBSTR SUBSTRING SUBSTRB NVL IFNULL COALESCE UPPER LOWER TRIM LTRIM RTRIM TRUNC DATE_FORMAT STR_TO_DATE CAST CONVERT DATE YEAR MONTH LEFT RIGHT REPLACE CONCAT ROUND ABS LPAD RPAD`.
 
 ## 2.7 진입점
 
