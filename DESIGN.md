@@ -1,10 +1,25 @@
 # SagaViewer 설계 문서
 
-이 문서만 보고 프로그램을 처음부터 다시 만들 수 있도록 목적, 구조, 알고리즘, 데이터 모양, 화면, 완료 기준을 적었습니다. 기준 버전은 1.2.2입니다.
+이 문서와 `design/` 폴더의 상세 설계만 보고 프로그램을 처음부터 다시 만들 수 있습니다. 기준 버전은 1.4.0입니다.
 
 ## 0. 다시 만드는 사람(또는 AI 세션)에게
 
-- 16장의 순서대로 만들고, 단계마다 17장의 테스트를 먼저 통과시킨 뒤 넘어갑니다.
+이 문서는 전체 그림이고, 규칙과 문구와 숫자는 상세 설계에 있습니다. **서로 다르면 상세 설계를 따릅니다.**
+
+| 문서 | 내용 | 언제 읽나 |
+|---|---|---|
+| `DESIGN.md` | 목적, 구조, 핵심 생각, 색상, 이미 겪은 문제 | 맨 처음 |
+| `design/1-front-engine.md` | 해석기, 라이브러리 동작, saga 흐름, 결과 모델 | 1~6단계 |
+| `design/5-cases-front.md` | 프론트 입력 → 기대 결과 25개와 한도 | 1~6단계의 테스트 |
+| `design/6-example-front.md` | 프론트 예제 프로젝트와 전체 결과 | 6단계 끝 |
+| `design/3-screen.md` | 화면 구조, 문구, 그림, CSS | 7단계 |
+| `design/4-app-build.md` | Go 창, 파일 읽기, 지난 분석, 빌드 | 8단계 |
+| `design/2-back-engine.md` | Java 파서, 빈 주입, 배치, SQL, 진입점 | 9단계 |
+| `design/5-cases-back.md` | 백엔드 입력 → 기대 결과 28개, SQL 표 | 9단계의 테스트 |
+| `design/7-example-back.md` | 백엔드 예제 프로젝트와 전체 결과 | 9단계 끝 |
+
+- 16장의 순서대로 만들고, 단계마다 사례를 테스트로 옮겨 통과시킨 뒤 넘어갑니다. 한 번에 문서를 모두 읽지 말고 그 단계의 것만 읽습니다.
+- **예제의 기대 결과는 실제 프로그램이 낸 값입니다.** 다르면 문서가 아니라 만든 쪽을 고칩니다. 테스트를 결과에 맞춰 고치지 않습니다.
 - 이 프로그램의 가치는 **"일반적인 redux-saga 구조"를 가정하지 않는 것**입니다. 파일 이름이나 작성 관례를 정규식으로 찾는 방식으로 만들면 안 됩니다. 소스를 가상으로 실행해서 실제 값으로 흐름을 알아내야 합니다(5장).
 - 모르는 것은 추측으로 채우지 않습니다. 반드시 "미확인" 목록에 위치와 이유를 남깁니다.
 - 화면 문구, 설명, 오류 메시지, 코드 주석은 모두 한국어입니다.
@@ -289,18 +304,21 @@ model = {
 }
 
 back = {
-  endpoints: { "GET /주소": {id, kind, method, path, j, at, module, cls, view, dup} },
-  entries:   { 스케줄, 배치, 공통 처리(필터, 인터셉터, AOP, 예외 처리) },
+  endpoints: { "GET /주소": {id, kind: http, method, path, j, at, module, cls, view, dup} },
+  entries:   { id: {id, kind: schedule|batch|job|init|common, j, at, module, cls, note} },
   topics:    { 이름: {id, from: [메서드 id], to: [진입점]} },
-  methods:   { id: {id, name, cls, module, layer, at, end, steps, tx, own} },
-  sqls:      { id: {id, name, kind, tables: [{name, w}], text, at, how, dollar, from, unused} },
+  methods:   { id: {id, name, cls, fqn, module, layer, at, end, steps, tx: {own, ro, new}, own, role, note, title, loose} },
+  sqls:      { id: {id, name, kind, tables: [{name, w, when}], text, at, how, dollar, note, mapper, decl, param, result, db,
+                    dyn, long, vals, bare, more, from, next, by, unused, seen} },
   tables:    { 이름: {name, read: [sql], write: [sql]} },
-  ext:       { "POST 주소": {id, method, url, how, at, from, to} },
-  ctx, unresolved, parseErrors, crashes, issues, structure
+  ext:       { "POST 주소": {id, method, url, path, how, at, from, to} },
+  inject:    { 클래스: [{field, type, q, how, to, n, many, miss, at}] },
+  ctx, unresolved, parseErrors, crashes, issues,
+  structure: {layers, access, bases, multi, common, jobs, mappers, dbs, tx, modules, classes}
 }
 ```
 
-백엔드 step의 op는 `call`(`j`: 메서드 id), `sql`(`q`), `ext`, `publish`(`topic`), `throw`와 공통 구조(`if`, `loop`, `try`, `choice`, `switch`)입니다.
+백엔드 step의 op는 `call`(`j`: 메서드 id, `role`, `async`), `sql`(`q`), `ext`, `publish`(`topic`), `throw`와 공통 구조(`if`, `loop`, `try`, `choice`, `switch`)입니다.
 
 모델은 JSON으로 저장하므로 `Set`, `Map`, 순환 참조가 들어가면 안 됩니다.
 
@@ -310,20 +328,19 @@ back = {
 
 토큰을 정규식으로 나눈 뒤 재귀 하강으로 클래스, 필드, 메서드, 애너테이션, 문장, 식을 만듭니다. record, sealed, 텍스트 블록, switch 식, 패턴 매칭, 람다, 메서드 참조를 지원합니다. 해석하지 못한 메서드 본문은 **그 메서드만 건너뛰고** `errors`에 남깁니다.
 
-### 8.2 타입과 구현 찾기 `java/spring.js`
+### 8.2 타입, 빈, 구현 찾기 `java/spring.js`, `java/beans.js`
 
-- `resolve`: 같은 파일 → import → 같은 패키지 → 와일드카드 import 순서로 클래스를 찾습니다.
-- `lin(type)`: 상위 클래스와 인터페이스를 제네릭 인자를 채워 가며 차례로 폅니다. `AbstractService<Order>`를 상속한 메서드 안의 `T`가 `Order`로 바뀝니다.
-- `pick(type)`: 인터페이스의 구현을 고릅니다. 순서는 `@Qualifier` / `@Resource(name)` → 제네릭 인자 일치 → 빈으로 등록된 것 → `@Primary` → 필드 이름과 빈 이름 일치. 그래도 여러 개면 **모두** `choice`로 보여 줍니다(전략 패턴).
-- `ctorVals`: `super("order.")`처럼 생성자로 넘긴 상수를 필드 값으로 연결합니다.
-- 메서드 인스턴스의 키는 실제 클래스, 선언 클래스, 메서드, 알아낸 문자열 인자입니다. 공통 DAO에 SQL 이름을 넘기는 구조를 이 방식으로 구분합니다.
+- 클래스를 찾고 제네릭 인자를 채워 가며 상위 클래스를 폅니다. `AbstractService<Order>`를 상속한 메서드 안의 `T`는 `Order`입니다.
+- 클래스 애너테이션, `@Bean`, XML의 빈을 모두 등록하고, 필드마다 **실제로 들어가는 빈**을 고릅니다. 생성자와 setter를 실제로 실행해 어떤 파라미터가 어떤 필드에 담기는지 알아냅니다.
+- 순서는 지정한 이름(`@Qualifier`, `@Resource`) → 제네릭 인자 → 빈으로 등록된 것 → `@Primary` → 변수 이름입니다. 그래도 여러 개면 **모두** `choice`로 보여 줍니다.
+- 빈 정보는 지역 변수, 인자, 반환값을 거쳐도 유지합니다. 상황에 따라 다른 빈이 담기면 가능한 것을 모두 남깁니다.
+- 메서드 흐름은 실제 클래스, 메서드, 넘긴 문자열과 빈으로 구분합니다. 공통 DAO에 SQL 이름을 넘기거나 공통 실행기에 Job을 넘기는 구조가 부르는 곳별로 나뉩니다.
 
-### 8.3 진입점
+### 8.3 진입점과 나머지 메서드
 
-- `@RequestMapping` 계열과 이를 포함한 합성 애너테이션. 상속한 매핑, 상수나 `${설정값}`으로 만든 주소, `context-path` 포함
-- `@Scheduled`, Quartz, Spring Batch, `CommandLineRunner`
-- `@KafkaListener`, `@RabbitListener`, `@JmsListener`, `@SqsListener`, `@EventListener`, `ApplicationListener`
-- 필터, 인터셉터, AOP, `@ExceptionHandler`는 "공통 처리"로 분류
+- API, 스케줄, 배치 Job(`@Bean`과 XML), Quartz, `CommandLineRunner`, `@PostConstruct`, `main`, 메시지와 이벤트 받는 곳. 필터, 인터셉터, AOP, 예외 처리는 "공통 처리"입니다.
+- **진입점에서 닿지 않는 메서드도 SQL이나 외부 호출로 이어지면 모두 분석해 남깁니다**(`loose`). 빼면 SQL을 검색해도 "연결 없음"으로 나옵니다.
+- 배치는 Job → Step → 읽기, 가공, 쓰기, Tasklet, 리스너까지 역할을 붙여 잇습니다.
 
 ### 8.4 데이터 접근
 
@@ -360,8 +377,8 @@ SQL에서 테이블을 뽑을 때는 주석과 문자열을 지우고, `extract(
 
 | 수준 | 백엔드 |
 |---|---|
-| 경고 | 중복된 API 주소, 적용되지 않는 트랜잭션(같은 클래스 안 호출, private), 트랜잭션 없는 여러 건 쓰기, 연결된 SQL이 없는 매퍼 메서드, 조건이 비면 전체를 바꾸는 SQL, SQL에 쓴 이름이 받는 값에 없음, 한 글자를 문자로 비교하는 조건(`'Y'`) |
-| 정보 | 반복문 안의 조회, 부르는 곳을 찾지 못한 SQL, 값을 그대로 넣는 SQL(`${}`), 받는 곳 없는 메시지, 프론트에서 부르지 않는 API, WHERE 없는 수정과 삭제, 빈 목록이면 깨지는 SQL |
+| 경고 | 중복된 API 주소, 적용되지 않는 트랜잭션(같은 클래스 안 호출, private), 트랜잭션 없는 여러 건 쓰기, 연결된 SQL이 없는 매퍼 메서드, @Qualifier로 지정한 빈이 없음, 분석 한도 초과, 조건이 비면 전체를 바꾸는 SQL, SQL에 쓴 이름이 받는 값에 없음, 한 글자를 문자로 비교하는 조건(`'Y'`) |
+| 정보 | 반복문 안의 조회, 부르는 곳을 찾지 못한 SQL, 값을 그대로 넣는 SQL(`${}`), 받는 곳 없는 메시지, 프론트에서 부르지 않는 API, WHERE 없는 수정과 삭제, 빈 목록이면 깨지는 SQL, 주입할 빈이 여러 개, 매퍼와 XML의 namespace가 다름 |
 
 AOP 설정으로 트랜잭션을 한꺼번에 적용하는 프로젝트에서는 트랜잭션 점검을 하지 않습니다.
 
@@ -373,7 +390,7 @@ AOP 설정으로 트랜잭션을 한꺼번에 적용하는 프로젝트에서는
 
 | 탭 | 내용 |
 |---|---|
-| 구조 파악 | 건수, saga가 시작되는 구조(트리), 공통 saga와 팩토리, 액션과 reducer 작성 방식, 서버 호출이 모이는 함수, state 구성. 백엔드는 프론트 연결, API와 테이블, 스케줄, 이벤트, 공통 처리, 공통 상위 클래스, 구현이 여럿인 인터페이스, 트랜잭션 |
+| 구조 파악 | 건수, saga가 시작되는 구조(트리), 공통 saga와 팩토리, 액션과 reducer 작성 방식, 서버 호출이 모이는 함수, state 구성. 백엔드는 프론트 연결, API와 테이블, 배치 Job, 스케줄, MyBatis 매퍼, DB 연결, 빈 주입, 이벤트, 공통 처리, 공통 상위 클래스, 구현이 여럿인 인터페이스, 트랜잭션 |
 | 흐름 | 왼쪽 목록(종류 선택, 검색), 가운데 그림, 오른쪽 설명 |
 | 모듈 관계 | 모듈 사이의 호출과 액션 |
 | 점검 | 9장 항목을 종류별로 묶어 표시 |
@@ -448,12 +465,12 @@ step 트리를 순서 있는 한국어 문장으로 바꿉니다. 예: "오면 �
 - 연결선: 1.1px, 불투명도 0.6, 부드러운 곡선과 화살표. 누른 노드에 닿은 선은 강조색 2px입니다. state를 읽는 선은 점선(4 3)입니다. 선 위 글자는 11px이고 바탕색 테두리로 읽기 쉽게 합니다.
 - 처음에는 전체가 보이게 맞춥니다. 배율이 0.55보다 작아지면 0.75로 두고 기준 노드를 화면 왼쪽 35% 위치에 놓습니다. 확대 범위는 0.1~2.5입니다.
 
-**노드 첫 줄 문구**: `액션`, `액션 (공용)`, `saga · 모듈`, `화면` / `훅` / `미들웨어` / `모듈 코드` / `함수`, `API 호출 · GET`, `백엔드 API · GET`, `스케줄`, `배치`, `공통 처리`, `Controller · 트랜잭션`, `SQL · select`, `테이블`, `외부 호출 · POST`, `메시지`, `reducer · 이름`, `모듈`
+**노드 첫 줄 문구**: `액션`, `액션 (공용)`, `saga · 모듈`, `화면` / `훅` / `미들웨어` / `모듈 코드` / `함수`, `API 호출 · GET`, `백엔드 API · GET`, `스케줄`, `배치`, `배치 Job`, `시작할 때 실행`, `공통 처리`, `Controller · 트랜잭션`, `배치 Step · 1000건씩 처리`, `@Bean`, `@Mapper · select`, `SQL · select`, `테이블`, `외부 호출 · POST`, `메시지`, `reducer · 이름`, `모듈`
 
 ### 흐름 탭의 조작 막대와 목록
 
 - 막대: `← 이전`, 방향(`앞뒤 모두`, `이후 흐름만`, `여기까지 오는 길만`), `깊이`(1~16), `state를 읽는 화면`, `확대`, `축소`, `맞춤`
-- 목록: 검색(`이름, 주소, 테이블 검색`)과 종류 버튼. 모듈별로 묶고, 검색 중에는 모든 종류에서 찾아 종류별로 묶습니다. 최대 1,500개를 표시합니다.
+- 목록: 검색(`이름, 주소, 테이블, SQL ID 검색`)과 종류 버튼. SQL은 전체 ID, 매퍼, SQL 주석, 파일 이름으로도 찾습니다. 모듈별로 묶고, 검색 중에는 모든 종류에서 찾아 종류별로 묶습니다. 최대 1,500개를 표시합니다.
 - 처음 열면 화면이 발행하고 saga가 받는 액션을 고릅니다. 없으면 테이블까지 이어지는 API를 고릅니다.
 
 ### 오른쪽 설명의 구성
@@ -466,9 +483,9 @@ step 트리를 순서 있는 한국어 문장으로 바꿉니다. 예: "오면 �
 | API 호출 | 호출하는 곳 → 거치는 함수 → 처리하는 백엔드 API |
 | reducer | 처리하는 액션(표) → 읽는 화면 |
 | 백엔드 API | 처리 메서드 → 부르는 곳 → 보여 주는 화면 → 다루는 테이블 → 하는 일 |
-| 메서드 | 상속, 트랜잭션 → 부르는 곳 → 하는 일 |
-| SQL | 테이블(읽기/쓰기) → 부르는 곳 → SQL |
-| 테이블 | 닿는 화면 → 닿는 API → 쓰는 SQL → 읽는 SQL |
+| 메서드 | 상속, 트랜잭션 → 부르는 곳 → 하는 일 → 이 클래스에 주입되는 빈 |
+| SQL | SQL ID, 매퍼, 받는 값 → 이어지는 API·배치·스케줄 → 닿는 화면 → 부르는 곳 → 이어서 부르는 SQL → 테이블 → 조건 → SQL |
+| 테이블 | 닿는 화면 → 닿는 API·배치·스케줄 → 쓰는 SQL → 읽는 SQL |
 | 메시지 | 보내는 곳 → 받는 곳 |
 
 항목이 없으면 비워 두지 않고 "발행하는 곳을 찾지 못했습니다."처럼 문장으로 알립니다.
@@ -555,6 +572,17 @@ go build -trimpath -tags "desktop,production,wv2runtime.error" -ldflags "-s -w -
 - 실제 대형 프로젝트로 검증하면서 미확인 항목을 줄이는 작업이 남아 있습니다.
 - 후보: 두 분석 결과 비교, 라이브러리 동작을 설정 파일로 추가하는 기능.
 
+**1.4.0에서 확인한 한계** (다시 만들 때 고쳐도 되지만, 기준 예제의 결과는 바뀌면 안 됩니다)
+
+| 형태 | 지금 결과 |
+|---|---|
+| 범용 액션이 만든 액션(`order/setOne`)을 기준으로 거슬러 올라감 | 관계없는 화면도 나옴. 갈래 saga를 기준으로 보면 맞음 |
+| `retry(n + 1)`처럼 횟수만 바꾸는 재귀 | 연결은 맞지만 비슷한 saga가 60개쯤 나열됨 |
+| `'/m/:id'.replace(':id', id)` | 주소 미확인. 템플릿 문자열과 `join('/')`은 됨 |
+| RTK Query의 `createApi` | 서버 호출로 나오지 않음 |
+| 메서드에 붙인 데코레이터로 saga 등록 | 시작하는 곳을 찾지 못함 |
+| 객체의 getter가 돌려준 함수를 `call` | 이어지지 않음 |
+
 ### 프로젝트에 맞춰 고치는 곳
 
 처음부터 모든 구조를 맞추려 하지 말고, 실제 소스를 분석한 뒤 **미확인 탭에 많이 나오는 것부터** 고칩니다. 고칠 때마다 업무 이름을 바꾼 작은 예제를 테스트에 추가합니다.
@@ -573,6 +601,8 @@ go build -trimpath -tags "desktop,production,wv2runtime.error" -ldflags "-s -w -
 
 ## 16. 만드는 순서
 
+단계마다 0장의 표에 적은 문서만 읽습니다. 각 상세 설계의 맨 앞에 더 잘게 나눈 순서와 확인 방법이 있습니다.
+
 1. `values.js`, `project.js`와 경로 해석 테스트
 2. `interp.js`의 식, 문장, 모듈 실행
 3. `effects.js`, `libs.js`의 기본(액션, slice, axios, takeLatest)과 `analyze.js`의 root 추적
@@ -581,12 +611,14 @@ go build -trimpath -tags "desktop,production,wv2runtime.error" -ldflags "-s -w -
 6. 점검, 구조 요약, 미확인
 7. Worker, 화면, 흐름 그림
 8. Go 창, 폴더 읽기, exe 빌드
-9. Java 파서 → Spring 추적 → SQL → 프론트 연결
+9. Java 파서 → SQL 읽기 → 타입과 식 → 매퍼 → 빈 주입 → 진입점과 나머지 메서드 → 배치 → 동적 SQL → 프론트 연결
 10. 지난 분석, 보고서
 
 ## 17. 완료 기준 (테스트로 만들 것)
 
-테스트용 예제 프로젝트 두 개를 직접 만듭니다. 하나는 5.1의 구조를 모두 섞은 프론트, 다른 하나는 공통 상위 클래스, 전략 패턴, 여러 SQL 방식을 섞은 백엔드입니다. 두 예제 모두 `crashes`가 비어 있어야 합니다.
+1. `design/6-example-front.md`와 `design/7-example-back.md`의 입력을 그대로 만들어 결과를 비교합니다. **두 예제의 모든 표가 같으면 핵심은 완성된 것입니다.**
+2. `design/5-cases-front.md`와 `design/5-cases-back.md`의 사례를 하나씩 테스트로 옮깁니다.
+3. 아래 목록에서 위 문서에 없는 것을 직접 만들어 확인합니다.
 
 **프론트**
 
