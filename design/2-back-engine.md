@@ -29,7 +29,8 @@ beans.js    CALLBACK  isPart(타입 이름)  roleOf(메서드 이름)  roleOfTyp
             class Beans(S) { list, byName, build, classOf, want, match, forType, forPart, pick, wired(c) → Map(필드 → 값), callbacks(c), report }
 dynamic.js  parseDynamic(body, at, find)  render(nodes, on) → [{ s, n }]  lines  plain  eachNode  isDynamic  namesIn     // 화면에서도 쓴다
 params.js   readConditions(S)  whereOf(sql)
-shape.js    shape(sql) → { kind, blocks } | null     // 화면의 SQL 분석 창에서만 쓴다
+shape.js    shape(sql) → { kind, blocks } | null  TOKEN     // 화면의 SQL 분석 창에서만 쓴다
+paint.js    paint(segs, tables) → [글자, 조건 번호, 종류][]     // 화면에서 SQL 을 색칠할 때만 쓴다
 spring.js   class Spring(files, 파일 번호 시작값) { load(onProgress), entries(), rest(), list, stmts, … }
 model.js    analyzeBack(files, offset, onProgress) → back   linkApis(model)
 ```
@@ -94,7 +95,7 @@ pick(t):
 
 ## 2.2 SQL과 설정 읽기 `java/sql.js`
 
-- **테이블 뽑기** `sqlTables(sql, entity)`: 주석을 지우고 문자열을 `''`로, `extract trim substring overlay`의 괄호 안 `from`을 지우고, `${x}`는 `{동적}`, `#{x}`는 `?`로 바꿉니다. 쓰기는 `insert into`, `merge into`, `replace into`, `delete from`, `truncate table`, `update`(앞이 `for `, `key `, `then `이면 제외). 읽기는 `from` 뒤 쉼표 목록, `join`, `using`, `),` 뒤. CTE 이름과 예약어(`select set values where dual on using when as only lateral unnest table left right inner outer cross full natural group order by nowait wait skip of the`)는 뺍니다. 이름은 엔티티면 그 테이블, 아니면 대문자로 바꿉니다. 소문자로 시작하는 `별칭.속성`(JPQL)은 엔티티를 모르면 뺍니다.
+- **테이블 뽑기** `sqlTables(sql, entity)`: 주석을 지우고 문자열을 `''`로, `extract trim substring overlay`의 괄호 안 `from`을 지우고, `${x}`는 `{동적}`, `#{x}`는 `?`로 바꿉니다. 쓰기는 `insert into`, `merge into`, `replace into`, `delete from`, `truncate table`, `update`(앞이 `for `, `key `, `then `이면 제외). 읽기는 `from` 뒤 쉼표 목록, `join`, `using`, `),` 뒤. 여기에 더해 낱말과 괄호를 차례로 읽으며 `from` 절이 이어지는 동안 **같은 깊이의 쉼표** 다음 낱말도 넣습니다(뒤가 `(`이면 함수라 뺌). 그래야 `A join B on …, C`와 `(…) x, C`의 `C`를 놓치지 않습니다. `from` 절은 `where group order having union minus intersect except connect start limit offset fetch for set when values select update returning window ;`에서 끝나고, 괄호를 닫으면 바깥 상태로 돌아갑니다. CTE 이름과 예약어(`select set values where dual on using when as only lateral unnest table left right inner outer cross full natural group order by nowait wait skip of the`)는 뺍니다. 이름은 엔티티면 그 테이블, 아니면 대문자로 바꿉니다. 소문자로 시작하는 `별칭.속성`(JPQL)은 엔티티를 모르면 뺍니다.
 - **종류** `sqlKind`: 첫 낱말로 `select insert update delete merge replace truncate`, `with`는 `select`, `call { call begin declare`는 `call`. 아니면 `null`.
 - **매퍼 XML**: `<mapper>`나 `<sqlMap>`의 `namespace`, `<sql>` 조각, `select insert update delete statement procedure`(`id databaseId resultMap resultType|resultClass parameterType|parameterClass`), `resultMap`의 `select`(`collection association case result discriminator`)와 `extends`, 안쪽 `resultMap`. 주석은 줄 수를 지키며 지웁니다. `statement`는 SQL 종류로, `procedure`는 `call`로 봅니다.
 - **`<include>`**: 같은 파일 → `이름` 끝부분 → 다른 파일의 `namespace.id` → 끝 두 부분. `<property>` 값은 조각의 `${이름}`에 넣습니다. 9겹까지.
@@ -271,6 +272,30 @@ block(a, b, 제목):
 | info | 조회하는 값 안의 서브쿼리 | `조회하는 값 안에 서브쿼리가 있습니다. 결과 줄마다 실행될 수 있습니다.` |
 
 씌운 함수로 보는 이름: `TO_CHAR TO_DATE TO_NUMBER SUBSTR SUBSTRING SUBSTRB NVL IFNULL COALESCE UPPER LOWER TRIM LTRIM RTRIM TRUNC DATE_FORMAT STR_TO_DATE CAST CONVERT DATE YEAR MONTH LEFT RIGHT REPLACE CONCAT ROUND ABS LPAD RPAD`.
+
+### SQL 색칠 `paint.js`
+
+`paint(segs, tables)`: `segs`는 `[글자, 조건 번호][]`, `tables`는 이 SQL이 다루는 테이블 이름(대문자). `[글자, 조건 번호, 종류][]`를 돌려줍니다. **글자를 이어 붙이면 넣은 것과 똑같아야** 합니다(복사와 짜임새 분석이 화면의 글자를 그대로 읽음). 조각을 모두 이은 뒤 `shape.js`의 `TOKEN`으로 나누므로, 문자열이나 주석이 조건의 경계에 걸쳐도 됩니다.
+
+주석을 뺀 토큰마다 위에서부터 처음 맞는 것:
+
+| 순서 | 조건 | 종류 |
+|---|---|---|
+| 1 | `'…'` | `s` 문자열 |
+| 2 | `#{…}`, `${…}`, `#x#`, `$x$`, `?` | `v` 받는 값 |
+| 3 | 숫자로 시작 | `n` 숫자 |
+| 4 | `tables`에 있는 이름(앞이 `.`이면 `소유자.이름`으로) | `t` 테이블 |
+| 5 | 낱말이 아님, `"이름"` | 없음 |
+| 6 | `:` 바로 뒤의 낱말(`::`는 뺌). `:`까지 | `v` |
+| 7 | 앞이 `.` | 뒤가 `(`이거나 `NEXTVAL CURRVAL` 따위면 `f`, 아니면 없음 |
+| 8 | `LEFT RIGHT REPLACE INSERT TRUNCATE`에 `(`가 붙음 | `f` 함수 |
+| 9 | 키워드 | `k` |
+| 10 | `AS` 뒤의 타입 이름(`(`가 이어지거나 가까이에 `CAST`) | `k` |
+| 11 | `SYSDATE SYSTIMESTAMP CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP LOCALTIMESTAMP ROWNUM ROWID NEXTVAL CURRVAL` | `f` |
+| 12 | 뒤가 `(`이고 앞이 `INTO WITH RECURSIVE`가 아님 | `f` |
+
+- 키워드: `SELECT DISTINCT UNIQUE ALL FROM WHERE AND OR NOT IN EXISTS BETWEEN LIKE ILIKE RLIKE REGEXP ESCAPE IS NULL TRUE FALSE AS ON USING JOIN LEFT RIGHT FULL INNER OUTER CROSS NATURAL STRAIGHT_JOIN LATERAL UNION MINUS EXCEPT INTERSECT GROUP ORDER BY HAVING ASC DESC LIMIT OFFSET FETCH CASE WHEN THEN ELSE END INSERT INTO VALUES UPDATE SET DELETE MERGE MATCHED REPLACE RETURNING WITH RECURSIVE OVER PARTITION WITHIN UNBOUNDED PRECEDING FOLLOWING CONNECT PRIOR NOCYCLE SIBLINGS PIVOT UNPIVOT FOR NOWAIT ANY SOME CALL BEGIN DECLARE EXEC EXECUTE ELSIF LOOP TRUNCATE COMMIT ROLLBACK INTERVAL SEPARATOR COLLATE`.
+- 칸 이름으로도 흔한 낱말은 **앞뒤 낱말이 맞을 때만** 키워드입니다(`START WITH`, `NULLS LAST`, `FETCH FIRST`, `ROWS ONLY`, `DUPLICATE KEY`, `CURRENT ROW`, `SKIP LOCKED` …): `START CURRENT ROW ROWS RANGE ONLY FIRST LAST NEXT NULLS KEEP KEY DUPLICATE IGNORE SKIP LOCKED WAIT TABLE CREATE DROP ALTER IF`.
 
 ## 2.7 진입점
 
