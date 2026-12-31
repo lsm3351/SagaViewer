@@ -59,7 +59,9 @@ engine/
   analyze.js     분석 순서, 모델 만들기, 구조 요약, 점검
   worker.js      Worker 진입점
   cli.mjs  cli-back.mjs  node-files.mjs    명령줄 확인용
-  java/parse.js  java/spring.js  java/sql.js  java/model.js
+  java/parse.js  java/spring.js  java/sql.js  java/model.js  java/beans.js
+  java/dynamic.js  java/params.js   MyBatis 조건과 받는 값
+  ui.js            화면에서 조건을 켜고 끌 때 쓰는 함수
 frontend/
   index.html  style.css  app.js  describe.js  graph.js  vendor/
 dev-server.mjs   브라우저로 화면을 확인하는 개발용 서버 (포트 5199)
@@ -327,6 +329,13 @@ back = {
 
 MyBatis XML과 애너테이션, iBATIS `sqlMap`, `SqlSession` / 전자정부 DAO의 SQL 이름, 공통 DAO 래퍼, Spring Data(기본 메서드, 이름으로 만드는 조회, `@Query`), MyBatis-Plus, JdbcTemplate, `StringBuilder`로 이어 붙인 SQL을 지원합니다.
 
+**동적 SQL의 조건** (`dynamic.js`, `params.js`)
+
+- MyBatis의 `if`, `choose`, `where`, `set`, `trim`, `foreach`, `bind`, `include`와 iBATIS의 `dynamic`, `isNotEmpty` 계열, `iterate`를 나무로 읽어 모델의 `sqls[].dyn`에 담습니다. 글자는 문자열, 태그는 `{ t, c: 조건, v: 쓰는 값, n: 번호, at, k: 안쪽 }`입니다. `include` 안의 조건은 조각이 있는 파일과 줄을 가리킵니다.
+- `render(nodes, on)`이 고른 조건대로 SQL을 되살립니다. `WHERE`를 붙이고 앞의 `AND`를 지우는 규칙은 MyBatis와 같습니다. 화면도 같은 함수를 씁니다(`engine/ui.js` → `vendor/sql.js`). 화면에 따로 만들면 점검과 결과가 어긋납니다.
+- 조건과 `#{ }`에 쓴 이름은 매퍼 메서드의 인자, `@Param`, `parameterType` 클래스의 필드와 getter(상속 포함)에서 찾습니다. 소스에 없는 상위 클래스가 있거나 `Map`이면 없다고 단정하지 않습니다.
+- 모든 조건을 끈 SQL에 없는 테이블은 `tables[].when`에 그 조건을 적습니다.
+
 SQL에서 테이블을 뽑을 때는 주석과 문자열을 지우고, `extract(… from …)` 같은 함수와 CTE 이름을 빼고, 쓰기(`insert`, `update`, `delete`, `merge`, `truncate`)와 읽기(`from`, `join`, `using`)를 나눕니다. `<include>`는 펼치고, `for update`나 `on duplicate key update`를 테이블로 오인하지 않아야 합니다.
 
 ### 8.5 정리 `java/model.js`
@@ -351,8 +360,8 @@ SQL에서 테이블을 뽑을 때는 주석과 문자열을 지우고, `extract(
 
 | 수준 | 백엔드 |
 |---|---|
-| 경고 | 중복된 API 주소, 적용되지 않는 트랜잭션(같은 클래스 안 호출, private), 트랜잭션 없는 여러 건 쓰기, 연결된 SQL이 없는 매퍼 메서드 |
-| 정보 | 반복문 안의 조회, 부르는 곳을 찾지 못한 SQL, 값을 그대로 넣는 SQL(`${}`), 받는 곳 없는 메시지, 프론트에서 부르지 않는 API |
+| 경고 | 중복된 API 주소, 적용되지 않는 트랜잭션(같은 클래스 안 호출, private), 트랜잭션 없는 여러 건 쓰기, 연결된 SQL이 없는 매퍼 메서드, 조건이 비면 전체를 바꾸는 SQL, SQL에 쓴 이름이 받는 값에 없음, 한 글자를 문자로 비교하는 조건(`'Y'`) |
+| 정보 | 반복문 안의 조회, 부르는 곳을 찾지 못한 SQL, 값을 그대로 넣는 SQL(`${}`), 받는 곳 없는 메시지, 프론트에서 부르지 않는 API, WHERE 없는 수정과 삭제, 빈 목록이면 깨지는 SQL |
 
 AOP 설정으로 트랜잭션을 한꺼번에 적용하는 프로젝트에서는 트랜잭션 점검을 하지 않습니다.
 
@@ -505,7 +514,7 @@ step 트리를 순서 있는 한국어 문장으로 바꿉니다. 예: "오면 �
 
 ```json
 {
-  "build": "esbuild engine/worker.js --bundle --format=iife --minify --charset=utf8 --outfile=frontend/vendor/engine.js && esbuild engine/dagre.js --bundle --format=iife --minify --outfile=frontend/vendor/dagre.js",
+  "build": "esbuild engine/worker.js --bundle --format=iife --minify --charset=utf8 --outfile=frontend/vendor/engine.js && esbuild engine/ui.js --bundle --format=iife --minify --charset=utf8 --outfile=frontend/vendor/sql.js && esbuild engine/dagre.js --bundle --format=iife --minify --outfile=frontend/vendor/dagre.js",
   "test": "node --test test/"
 }
 ```
@@ -537,6 +546,8 @@ go build -trimpath -tags "desktop,production,wv2runtime.error" -ldflags "-s -w -
 
 8. **한도를 넘은 결과를 조용히 버리면 안 됩니다.** 이전 버전은 범용 액션을 400가지 넘는 내용으로 부르면 나머지가 사라지고, 팩토리로 saga를 1,500개 넘게 만들면 엉뚱한 saga로 이어졌는데 아무 표시가 없었습니다.
 9. 값을 구분할 때 4겹보다 깊은 내용을 버리면, 설정 객체를 넘기는 팩토리는 단 두 개만 있어도 서로 섞입니다. 반대로 한도를 없애기만 하면 내용이 불어나는 순환에서 끝나지 않습니다. 두 경우를 모두 테스트합니다.
+10. **소스에 적힌 이름으로 찾는 표는 일반 객체로 만들면 안 됩니다.** `{}`에 `toString`을 넣으면 자바스크립트에 원래 있는 함수가 나옵니다. `Objects.toString(service.find(1))` 한 줄 때문에 결과를 화면으로 넘기지 못해 분석 전체가 실패했습니다. `values.js`의 `dict`를 쓰고, 결과를 `structuredClone`할 수 있는지 테스트합니다.
+11. 안쪽 콜백까지 따라가면 화면 하나의 계산량을 다 써 버릴 수 있습니다. 덤으로 찾은 콜백은 따로 둔 계산량으로 돌립니다(`apart`).
 
 ## 15. 한계와 다음 과제
 
@@ -619,6 +630,8 @@ go build -trimpath -tags "desktop,production,wv2runtime.error" -ldflags "-s -w -
 - 프론트 API 호출이 백엔드 API로 이어진다
 - 설정 파일의 비밀번호가 결과 JSON 어디에도 없다
 - SQL 테이블 추출과 Java 최신 문법
+- `toString`, `constructor` 같은 이름의 메서드, 액션, 폴더, 테이블이 있어도 멈추지 않고 결과를 넘길 수 있다
+- MyBatis와 iBATIS의 조건을 켜고 끈 SQL, 받는 값의 출처, 조건이 비면 전체를 바꾸는 SQL
 
 **Go**
 
