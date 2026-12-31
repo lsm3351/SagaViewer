@@ -1,9 +1,76 @@
 # 2. 백엔드 분석 엔진 상세 설계
 
-`DESIGN.md` 8장을 그대로 재현하기 위한 규칙입니다. 외부 라이브러리를 쓰지 않습니다. 핵심은 두 가지입니다.
+`DESIGN.md` 8장을 그대로 재현하기 위한 규칙입니다. **2.0의 순서대로 만들고, 단계마다 오른쪽 칸을 확인한 뒤 넘어가세요.** 외부 라이브러리를 쓰지 않습니다. 핵심은 두 가지입니다.
 
 - **진입점에서 닿지 않는 메서드도 모두 분석합니다.** 진입점에서 닿은 것만 남기면 SQL을 부르는 코드가 있어도 "연결 없음"으로 나옵니다.
 - **필드와 파라미터에 실제로 들어가는 빈을 스프링과 같은 순서로 고르고**, 그 정보가 지역 변수, 인자, 반환값을 거쳐도 유지되게 합니다.
+
+## 2.0 만드는 순서와 뼈대
+
+| 순서 | 만들 것 | 끝났는지 확인 |
+|---|---|---|
+| 1 | `parse.js` (2.1) | 최신 문법 예제에서 오류 0, 큰 실제 소스에서 파일이 통째로 빠지지 않음 |
+| 2 | `sql.js` (2.2) | `5-cases.md`의 테이블 추출 표 |
+| 3 | `spring.js`의 클래스, 타입, 식 (2.3) | 제네릭 상위 클래스의 `T`가 실제 타입으로 바뀜 |
+| 4 | 매퍼와 SQL 등록 (2.6) | `Controller → Service → Mapper → SQL → 테이블` |
+| 5 | `beans.js` (2.4) | `5-cases.md`의 주입 사례. 이어지지 **않아야** 하는 SQL도 확인 |
+| 6 | 메서드 흐름과 재귀 방지 (2.5) | 문자열이 길어지는 재귀에서 3초 안에 끝남 |
+| 7 | 진입점과 나머지 메서드 (2.7) | 진입점 없는 서비스의 SQL에도 부르는 곳이 나옴 |
+| 8 | 배치 (2.8), 외부 호출과 메시지 (2.9) | `7-example-back.md`의 Job 표 |
+| 9 | `dynamic.js`, `params.js` (2.6) | 조건을 켜고 끈 SQL 사례 |
+| 10 | `model.js`, 프론트와 잇기 (2.10) | `7-example-back.md` 전체 |
+
+내보내는 함수:
+
+```
+parse.js    parseJava(text)
+sql.js      sqlTables(sql, entity)  sqlKind(sql)  readMapperXml  readBeansXml  flatten(body, frag, all)  readProps(path, text, out: Map)
+beans.js    CALLBACK  isPart(타입 이름)  roleOf(메서드 이름)  roleOfType(타입 이름)
+            class Beans(S) { list, byName, build, classOf, want, match, forType, forPart, pick, wired(c) → Map(필드 → 값), callbacks(c), report }
+dynamic.js  parseDynamic(body, at, find)  render(nodes, on) → [{ s, n }]  lines  plain  eachNode  isDynamic  namesIn     // 화면에서도 쓴다
+params.js   readConditions(S)  whereOf(sql)
+spring.js   class Spring(files, 파일 번호 시작값) { load(onProgress), entries(), rest(), list, stmts, … }
+model.js    analyzeBack(files, offset, onProgress) → back   linkApis(model)
+```
+
+읽는 순서(`load`): Java 파싱 → XML → 설정 파일 → 상하위 클래스 연결 → 엔티티 테이블 → XML의 SQL 등록 → `@MapperScan` → 빈 등록 → 매퍼 연결 → 조건 분석 → DB 구분 → `mark`.
+
+실행 문맥 `x`는 `{ self 실제 클래스, own 코드가 있는 클래스, bind 제네릭, env 변수, steps, inst, rets, quiet, depth, en }`입니다. `quiet`면 값만 구하고 단계를 남기지 않습니다. 필드 초깃값, 생성자, 애너테이션 값, 값만 필요한 메서드에 씁니다.
+
+메서드 하나를 부르는 과정:
+
+```
+call(o.n(args)):
+  받는 쪽 r = ev(o);  args 를 모두 평가
+  대상 메서드를 찾는다: 없음 → external(…)   있음 → project(…)
+
+project:
+  인터페이스 메서드이고 데이터 접근이면 SQL, 외부 호출 단계를 남기고 끝              // 2.6
+  추상이면 targets = pick(r.t) 각각에서 메서드 찾기,  아니면 그 메서드 하나
+  worth 한 대상이 없으면 람다 인자만 실행하고 반환 타입만 돌려준다                 // 2.5 mark
+  works 도 throws 도 아니면 quiet 로 돌려 값만 얻는다
+  하나면 { op: 'call', j },  여럿이면 { op: 'choice', impl, branches }
+  반환 타입 = narrow(선언, joinT(실제로 돌려준 것들));  @Bean 이면 bean 이름과 called 를 단다
+
+inst(클래스, 메서드, args, enum 상수):
+  파라미터마다 값 = 문자열 후보, 클래스 리터럴, narrow(선언, 넘긴 타입).  구현이 하나로 정해지면 그 클래스로 바꾼다
+  @Bean 메서드인데 넘긴 값이 없으면 want(애너테이션, 파라미터 이름) 으로 주입한다
+  키가 같으면 그대로 돌려준다.  먼저 표에 넣고 본문을 실행한다
+  @Bean 이면 돌려준 람다, 익명 클래스, 부품 객체를 이 안에서 실행한다
+```
+
+빈을 고르는 과정:
+
+```
+pick(t):
+  t.only 있으면 그것
+  구현 l = 추상이 아닌 하위 클래스 전부
+  t.bean 있으면 이름이나 Qualifier 가 맞는 빈의 클래스.  있으면 그것
+  l 이 하나 이하면 l
+  제네릭 인자가 맞는 것 → 빈으로 등록된 것으로 줄인다
+  t.hint(변수 이름)가 있으면 @Primary 하나 → 이름이 같은 빈 하나 (@Resource 면 순서를 바꿈)
+  못 정하면 l 전부
+```
 
 ## 2.1 Java 파서 `java/parse.js`
 
