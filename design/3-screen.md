@@ -16,7 +16,7 @@
 | 8 | 소스 보기, 보고서, 지난 분석, 테마 | 다시 열었을 때 소스가 열림 |
 | 9 | `popup.js`: 우클릭 메뉴, SQL 분석 창, 폭 조절 (3.10) | 창을 옮기고 줄인 뒤 다시 열면 그 자리 그 크기 |
 
-불러오는 순서: `vendor/dagre.js` → `vendor/sql.js`(`DynSql.render lines eachNode shape`) → `describe.js` → `graph.js` → `popup.js` → `app.js`. `app.js`가 불리자마자 시작하므로 `popup.js`가 먼저여야 합니다. 모두 일반 스크립트입니다. `eachStep`은 `describe.js`에도 같은 규칙으로 둡니다.
+불러오는 순서: `vendor/dagre.js` → `vendor/sql.js`(`DynSql.render lines eachNode shape paint`) → `describe.js` → `graph.js` → `popup.js` → `app.js`. `app.js`가 불리자마자 시작하므로 `popup.js`가 먼저여야 합니다. 모두 일반 스크립트입니다. `eachStep`은 `describe.js`에도 같은 규칙으로 둡니다.
 
 ```html
 <header> <strong>SagaViewer</strong> #open(폴더 열기, primary) #past(지난 분석) #add(폴더 추가) #rescan(다시 분석) #where .grow #export(보고서 저장) #theme(테마) </header>
@@ -187,7 +187,9 @@ out 에서 화면(o)을 만나면 멈춘다
 - `SQL이 쓰는 값` 표: `이름`, `어디서`(없으면 `X에 없음`, 모르면 `찾지 못함`), `쓰는 곳`(`조건`, `값`, `그대로 넣음`).
 - `조건 N개`: `if`와 `foreach`는 체크 상자, `choose`는 `하나만` 아래 라디오. `foreach`는 ` 항목마다 반복`, otherwise는 `그 외`. `모두 켜기`, `모두 끄기`(라디오는 `그 외`로).
 - 처음에는 모두 켜고, `choose`는 첫 번째를 고릅니다.
-- SQL은 `DynSql.render → lines`로 만들고, 조건이 붙인 글자는 강조색으로 표시합니다. 조건에 마우스를 올리면 그 부분을 강조합니다.
+- SQL은 `DynSql.render → lines`로 만들고 `sqlHtml(segs, q)`가 `DynSql.paint`로 종류별 색을 입힙니다. 조건마다 `<span data-by="번호">`로 감싸고, 그 안에 `<span class="sq-종류">`를 넣습니다. 조건이 붙인 부분은 글자색이 아니라 **바탕색**으로 표시하고, 조건에 마우스를 올리면 외곽선을 더합니다.
+- 조건 안내 문구: `켜고 끄면 그때 실행되는 SQL이 나옵니다. 바탕색이 있는 곳이 조건으로 붙은 부분입니다.` 여기서 `바탕색`이라는 낱말에 실제 바탕색(`.by`)을 입혀 보기로 씁니다.
+- 오른쪽 설명의 SQL, SQL 분석 창의 SQL, 짜임새 안의 SQL 조각이 모두 같은 색을 씁니다. Spring Data와 JPA가 실행할 때 만드는 SQL은 문장이 아니라 설명이므로 색칠하지 않습니다.
 - 조건은 오른쪽 설명과 SQL 분석 창에 함께 나올 수 있으므로 `.sqlbox[data-box=detail|pop]`마다 따로 기억합니다. 한쪽에서 꺼도 다른 쪽은 그대로입니다. 라디오의 `name`에도 상자 이름을 넣습니다.
 - 조건이 모두 비면 전체가 대상일 때: 수정·삭제는 경고 `조건이 모두 비면 테이블 전체를 수정합니다.`, 조회는 안내 `조건이 모두 비면 WHERE 조건 없이 전체를 조회합니다.`
 
@@ -240,7 +242,8 @@ worker가 6개를 넘으면 `외 N개`로 줄입니다.
 | `.branches` | 왼쪽 선 1px, 안쪽 16px |
 | `.sql` | 바탕 `--bg`, 안쪽 10px, 모서리 5px, 줄바꿈 허용 |
 | `.conds ul ul` | 왼쪽 20px. 고를 수 없는 조건은 불투명도 .5 |
-| `.sql [data-by]` | 강조색. `.on`이면 `--hover` 바탕과 1px 외곽선 |
+| `.sql [data-by]`, `.by` | 바탕 `--by`, 모서리 2px. `.on`이면 1px `--accent` 외곽선 |
+| `.sq-k .sq-f .sq-t .sq-s .sq-n .sq-v .sq-c` | 글자색 `--sk --sf --st --ss --sn --sv --sc`. 키워드는 굵기 600, 주석은 기울임 |
 | `#source` | 위 46px부터, 그림자 `-6px 0 22px rgb(0 0 0/.16)`, 줄 번호 폭 50px |
 | `:focus-visible` | 외곽선 2px `--accent`, 1px 띄움 |
 
@@ -257,7 +260,7 @@ worker가 6개를 넘으면 `외 N개`로 줄입니다.
 | 부분 | 내용 |
 |---|---|
 | 제목 | `SQL 분석 · @Mapper · select`, 이름, `흐름 보기`, `SQL 복사`, `닫기` |
-| 왼쪽 | `SQL`(조건이 붙인 글자는 강조색), `살펴볼 곳 N개`, `짜임새` |
+| 왼쪽 | `SQL`(종류별 색, 조건이 붙인 부분은 바탕색), `살펴볼 곳 N개`, `짜임새` |
 | 오른쪽(330px) | 조건 목록, `SQL이 쓰는 값`, `점검`(이 SQL의 점검 항목), `이어지는 API, 배치, 스케줄`, `닿는 화면`, `부르는 곳`, `정보` |
 
 - 창은 하나만 띄웁니다. 떠 있는 동안에도 뒤의 화면을 쓸 수 있고, 안의 링크를 누르면 뒤의 흐름 탭이 바뀝니다. 새로 분석하거나 지난 분석으로 가면 닫습니다.
