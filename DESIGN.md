@@ -1,6 +1,6 @@
 # SagaViewer 설계 문서
 
-이 문서와 `design/` 폴더의 상세 설계만 보고 프로그램을 처음부터 다시 만들 수 있습니다. 기준 버전은 1.5.0입니다.
+이 문서와 `design/` 폴더의 상세 설계만 보고 프로그램을 처음부터 다시 만들 수 있습니다. 기준 버전은 1.5.1입니다.
 
 ## 0. 다시 만드는 사람(또는 AI 세션)에게
 
@@ -77,6 +77,7 @@ engine/
   java/parse.js  java/spring.js  java/sql.js  java/model.js  java/beans.js
   java/dynamic.js  java/params.js   MyBatis 조건과 받는 값
   java/shape.js    SQL 한 문장의 짜임새 ("SQL 분석" 창)
+  java/paint.js    SQL 을 종류별로 색칠하려고 나누기
   ui.js            화면에서 조건을 켜고 끌 때와 SQL 분석 창에서 쓰는 함수
 frontend/
   index.html  style.css  app.js  describe.js  graph.js  popup.js  vendor/
@@ -352,7 +353,7 @@ MyBatis XML과 애너테이션, iBATIS `sqlMap`, `SqlSession` / 전자정부 DAO
 - MyBatis의 `if`, `choose`, `where`, `set`, `trim`, `foreach`, `bind`, `include`와 iBATIS의 `dynamic`, `isNotEmpty` 계열, `iterate`를 나무로 읽어 모델의 `sqls[].dyn`에 담습니다. 글자는 문자열, 태그는 `{ t, c: 조건, v: 쓰는 값, n: 번호, at, k: 안쪽 }`입니다. `include` 안의 조건은 조각이 있는 파일과 줄을 가리킵니다.
 - `render(nodes, on)`이 고른 조건대로 SQL을 되살립니다. `WHERE`를 붙이고 앞의 `AND`를 지우는 규칙은 MyBatis와 같습니다. 화면도 같은 함수를 씁니다(`engine/ui.js` → `vendor/sql.js`). 화면에 따로 만들면 점검과 결과가 어긋납니다.
 - 조건과 `#{ }`에 쓴 이름은 매퍼 메서드의 인자, `@Param`, `parameterType` 클래스의 필드와 getter(상속 포함)에서 찾습니다. 소스에 없는 상위 클래스가 있거나 `Map`이면 없다고 단정하지 않습니다.
-- 모든 조건을 끈 SQL에 없는 테이블은 `tables[].when`에 그 조건을 적습니다.
+- 모든 조건을 끈 SQL에 없는 테이블은 `tables[].when`에 그 조건을 적습니다. 조건 조각에서 그 테이블이 보이는 조건을 쓰고, 조각만으로 알 수 없으면(`, TB_X x`) 그 조건만 껐을 때 사라지는 조건을 씁니다.
 
 SQL에서 테이블을 뽑을 때는 주석과 문자열을 지우고, `extract(… from …)` 같은 함수와 CTE 이름을 빼고, 쓰기(`insert`, `update`, `delete`, `merge`, `truncate`)와 읽기(`from`, `join`, `using`)를 나눕니다. `<include>`는 펼치고, `for update`나 `on duplicate key update`를 테이블로 오인하지 않아야 합니다.
 
@@ -435,6 +436,14 @@ step 트리를 순서 있는 한국어 문장으로 바꿉니다. 예: "오면 �
 | `--accent` | `#1f5fae` | `#78aeee` | 강조 버튼, 선택 표시 |
 | `--hover` | `#edf1f5` | `#2a2e35` | 마우스를 올린 곳, 선택한 노드 |
 | `--warn` / `--warnbg` | `#9a4b00` / `#fff3e2` | `#f0b070` / `#38291a` | 경고, 미확인, 소스의 해당 줄 |
+| `--sk` | `#1f55a5` | `#7fb2f0` | SQL 키워드 |
+| `--sf` | `#7a3a9c` | `#cfa0ea` | SQL 함수 |
+| `--st` | `#a02c2c` | `#f29090` | SQL 테이블 |
+| `--ss` | `#1a6b38` | `#93cf8c` | SQL 문자열 |
+| `--sn` | `#0a6a7c` | `#66cbd8` | SQL 숫자 |
+| `--sv` | `#a04a08` | `#f3a765` | SQL이 받는 값 |
+| `--sc` | `#5f6a75` | `#94a0ab` | SQL 주석 |
+| `--by` | `#e2eaf6` | `#2a3647` | SQL에서 조건으로 붙은 부분의 바탕 |
 
 노드 종류별 색입니다. 노드 테두리와 종류 이름, 설명 안의 링크에 같은 색을 씁니다.
 
@@ -578,7 +587,7 @@ go build -trimpath -tags "desktop,production,wv2runtime.error" -ldflags "-s -w -
 - 실제 대형 프로젝트로 검증하면서 미확인 항목을 줄이는 작업이 남아 있습니다.
 - 후보: 두 분석 결과 비교, 라이브러리 동작을 설정 파일로 추가하는 기능.
 
-**1.5.0에서 확인한 한계** (다시 만들 때 고쳐도 되지만, 기준 예제의 결과는 바뀌면 안 됩니다)
+**1.5.1에서 확인한 한계** (다시 만들 때 고쳐도 되지만, 기준 예제의 결과는 바뀌면 안 됩니다)
 
 | 형태 | 지금 결과 |
 |---|---|
