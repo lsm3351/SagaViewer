@@ -445,6 +445,13 @@ public class Ev { }
 | `with x as (select 1 from A), y as (select 1 from x) select trim(both ' ' from q) from y` | A |
 | `update A set b=1 on duplicate key update c=2` | A* |
 | `delete from A where id in (select id from dual)` | A* |
+| `select a from A a join B b on a.x = b.x, C c where 1=1 order by p, q` | A, B, C |
+| `select nvl(a, b), c from (select 1 from D) x, C c, table(fn(1, 2)) t limit 1, 10` | D, C |
+| `insert into T (a, b) select x, y from A join B on nvl(x, y) = 1 on duplicate key update a = 1, b = 2` | T*, A, B |
+| `update T set a = 1, b = (select 1 from A join B using (x, y), C), c = 3` | T*, A, B, C |
+| `with r as (select 1 from A) select (select 1 from D), e from B join C on 1=1, r union select p, q from E` | A, D, B, E, C |
+
+`SELECT 1 FROM TB_A a JOIN TB_B b ON b.ID = a.ID <if test="n != null">, TB_C c</if> WHERE 1 = 1`에서 `TB_C`는 조건 `n != null`일 때만 쓰는 테이블입니다. 조각만 봐서는 테이블인지 알 수 없으므로, 그 조건만 껐을 때 사라지는지로 가립니다.
 
 ## 동적 SQL `parseDynamic` → `render` → `plain`
 
@@ -501,3 +508,21 @@ public class Ev { }
 | `findByName (Spring Data 가 만드는 SQL)` | `null` | - |
 
 `SELECT`, `SELECT a FROM`, `WITH x AS`, `MERGE INTO`, `SELECT 1 FROM T WHERE ))) AND`, 닫히지 않은 따옴표처럼 깨진 문장에서도 오류 없이 끝나야 합니다.
+
+## SQL 색칠 `paint`
+
+1.5.1에서 넣었습니다. 종류마다 나온 글자를 겹치지 않게 적었습니다.
+
+| SQL | 테이블 | 결과 |
+|---|---|---|
+| `/* 목록 */ SELECT NVL(o.nm, '없음') FROM TB_ORDER o WHERE o.id = #{id} AND o.cnt > 10 -- 끝` | TB_ORDER | 주석 `/* 목록 */` `-- 끝`<br>키워드 `SELECT` `FROM` `WHERE` `AND`<br>함수 `NVL`<br>문자열 `'없음'`<br>테이블 `TB_ORDER`<br>받는 값 `#{id}`<br>숫자 `10` |
+| `select ${col} from T where a = #id# and b = $nm$ and c = :code and d = ?` | T | 키워드 `select` `from` `where` `and`<br>받는 값 `${col}` `#id#` `$nm$` `:code` `?`<br>테이블 `T` |
+| `SELECT OWN.TB_A.ID, pkg.fn_nm(1) FROM OWN.TB_A` | OWN.TB_A | 키워드 `SELECT` `FROM`<br>테이블 `TB_A`<br>함수 `fn_nm`<br>숫자 `1` |
+| `SELECT a.date, KEY, LEVEL, FIRST FROM T a ORDER BY b NULLS LAST` | T | 키워드 `SELECT` `FROM` `ORDER` `BY` `NULLS` `LAST`<br>테이블 `T` |
+| `SELECT LEFT(a, 2), REPLACE(b, 'x', '') FROM T LEFT JOIN U ON 1 = 1` | T, U | 키워드 `SELECT` `FROM` `LEFT` `JOIN` `ON`<br>함수 `LEFT` `REPLACE`<br>숫자 `2` `1`<br>문자열 `'x'` `''`<br>테이블 `T` `U` |
+| `INSERT INTO TB_X (ID) VALUES (1)` | 없음 | 키워드 `INSERT` `INTO` `VALUES`<br>숫자 `1` |
+| `SELECT CAST(a AS VARCHAR(10)), ROW_NUMBER() OVER (PARTITION BY b ORDER BY c), SYSDATE FROM T` | T | 키워드 `SELECT` `AS` `VARCHAR` `OVER` `PARTITION` `BY` `ORDER` `FROM`<br>함수 `CAST` `ROW_NUMBER` `SYSDATE`<br>숫자 `10`<br>테이블 `T` |
+| `SELECT 1 FROM T START WITH P IS NULL CONNECT BY PRIOR ID = P` | T | 키워드 `SELECT` `FROM` `START` `WITH` `IS` `NULL` `CONNECT` `BY` `PRIOR`<br>숫자 `1`<br>테이블 `T` |
+
+- 나눈 글자를 이으면 넣은 글자와 같아야 합니다. 닫히지 않은 따옴표와 주석, `#{`, 빈 글자에서도 같습니다.
+- `["SELECT 'a"], ["b' FROM T ", 1]`처럼 문자열이 조건의 경계에 걸치면 `'a`(조건 없음)와 `b'`(조건 1)가 모두 문자열입니다.
