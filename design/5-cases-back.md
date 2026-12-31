@@ -476,3 +476,28 @@ public class Ev { }
 | `… WHERE X IN <foreach collection="l" …>` / 바깥에 `l.size() > 0` 조건이 있음 | 빈 목록이면 깨지는 SQL / 없음 |
 | `<if test="s == 'Y'">`: `s`가 `String` / `char`, 또는 `s == "Y"`, `'Z'.toString()` | 한 글자를 문자로 비교하는 조건 / 없음 |
 | `#{ss}`인데 인자는 `@Param("s")` / 받는 클래스가 `HashMap`을 상속 | SQL 에 쓴 이름이 받는 값에 없음 / 없음 |
+
+## SQL 한 문장의 짜임새 `shape`
+
+1.5.0에서 넣은 "SQL 분석" 창의 분석입니다. 결과는 실제 분석기가 낸 것이고, 살펴볼 곳은 문구의 첫 문장입니다.
+
+| SQL | 테이블, 조건, 값 | 살펴볼 곳 |
+|---|---|---|
+| `SELECT o.id, m.nm AS name FROM TB_ORDER o INNER JOIN TB_MEMBER AS m ON m.id = o.mid LEFT OUTER JOIN TB_ITEM i ON i.oid = o.id, TB_CODE c WHERE c.cd = o.cd AND o.dt BETWEEN #{from} AND #{to} ORDER BY o.id DESC` | `FROM TB_ORDER o` `INNER JOIN TB_MEMBER m ON m.id = o.mid` `LEFT JOIN TB_ITEM i ON i.oid = o.id` `, TB_CODE c` · 조건 `c.cd = o.cd`(조인) `o.dt BETWEEN #{from} AND #{to}` | - |
+| `select 1 from T where A = 1 or B = 2 and C = 3` | `FROM T` · 조건 `A = 1 or B = 2 and C = 3` | - |
+| `select 1 from T where (A = 1 or B = 2) and CASE WHEN x = 1 AND y = 2 THEN 1 END = 1` | `FROM T` · 조건 `(A = 1 or B = 2)` `CASE WHEN x = 1 AND y = 2 THEN 1 END = 1` | - |
+| `WITH r AS (SELECT id FROM TB_LOG) SELECT a.id, (SELECT nm FROM TB_M m WHERE m.id = a.id) nm FROM TB_A a UNION ALL SELECT id, nm FROM TB_B` | **WITH r** `FROM TB_LOG`<br>**1번째 조회** `FROM TB_A a`<br>**1번째 조회 · 서브쿼리 1 (조회하는 값 안)** `FROM TB_M m` · 조건 `m.id = a.id`<br>**2번째 조회** `FROM TB_B` | 조회하는 값 안에 서브쿼리가 있습니다 |
+| `UPDATE TB_A SET NM = #{nm}, DT = NOW() WHERE ID = #{id}` | `UPDATE TB_A` · 조건 `ID = #{id}` · 값 `NM = #{nm}` `DT = NOW()` | - |
+| `INSERT INTO TB_A (ID, NM) SELECT b.id, b.nm FROM TB_B b WHERE b.use = 'Y'` | `INSERT TB_A` `FROM TB_B b` · 조건 `b.use = 'Y'` · 값 `ID = b.id` `NM = b.nm` | - |
+| `MERGE INTO TB_A T USING (SELECT 1 id FROM DUAL) S ON (T.ID = S.ID) WHEN MATCHED THEN UPDATE SET T.A = 1` | `MERGE TB_A T` `USING 서브쿼리 S ON (T.ID = S.ID)`<br>**서브쿼리 1 (테이블 자리, S)** `FROM DUAL` | - |
+| `SELECT a.id FROM TB_A a, TB_B b WHERE a.id = 1` | `FROM TB_A a` `, TB_B b` · 조건 `a.id = 1` | TB_B b 을(를) TB_A a 와(과) 잇는 조건이 보이지 않습니다 |
+| `SELECT a.id FROM TB_A a, TB_B b WHERE a.id = b.id(+)` | `FROM TB_A a` `, TB_B b` · 조건 `a.id = b.id(+)`(조인) | - |
+| `SELECT id FROM TB_A, TB_B WHERE AID = BID` | `FROM TB_A` `, TB_B` · 조건 `AID = BID` | - |
+| `SELECT a.id FROM TB_A a LEFT JOIN TB_B b ON b.id = a.id WHERE b.use = 'Y'` | `FROM TB_A a` `LEFT JOIN TB_B b ON b.id = a.id` · 조건 `b.use = 'Y'` | LEFT JOIN한 TB_B b 의 칸을 WHERE에서 비교합니다(b.use = 'Y') |
+| `SELECT a.id FROM TB_A a LEFT JOIN TB_B b ON b.id = a.id WHERE b.id IS NULL` | `FROM TB_A a` `LEFT JOIN TB_B b ON b.id = a.id` · 조건 `b.id IS NULL` | - |
+| `SELECT id FROM T WHERE TO_CHAR(reg_dt, 'YYYYMMDD') = #{d}` | `FROM T` · 조건 `TO_CHAR(reg_dt, 'YYYYMMDD') = #{d}` | reg_dt 칸에 TO_CHAR() 를 씌워 비교합니다 |
+| `SELECT id FROM T WHERE reg_dt = TO_DATE(#{d}, 'YYYYMMDD') AND nm LIKE #{q} \|\| '%'` | `FROM T` · 조건 `reg_dt = TO_DATE(#{d}, 'YYYYMMDD')` `nm LIKE #{q} \|\| '%'` | - |
+| `DELETE FROM T WHERE 1 = 1` | `DELETE T` · 조건 `1 = 1` | WHERE 조건이 없어 테이블 전체를 삭제합니다 |
+| `findByName (Spring Data 가 만드는 SQL)` | `null` | - |
+
+`SELECT`, `SELECT a FROM`, `WITH x AS`, `MERGE INTO`, `SELECT 1 FROM T WHERE ))) AND`, 닫히지 않은 따옴표처럼 깨진 문장에서도 오류 없이 끝나야 합니다.
