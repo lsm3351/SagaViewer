@@ -354,7 +354,8 @@ block(a, b, 제목):
 |---|---|---|
 | warn | 중복된 API 주소 | 같은 id를 두 클래스가 처리 |
 | warn | 적용되지 않는 트랜잭션 | 같은 클래스에서 직접 부름(부르는 쪽에 트랜잭션이 없거나 `REQUIRES_NEW`), 또는 `private` |
-| warn | 트랜잭션 없는 여러 건 쓰기 | API에서 트랜잭션 밖의 쓰기 SQL이 2개 이상. `@Transactional`을 쓰는 프로젝트만 |
+| warn | 트랜잭션 없는 여러 건 쓰기 | API에서 트랜잭션 밖의 쓰기 SQL이 2개 이상. `@Transactional`을 쓰는 프로젝트만. 갈라져 하나만 실행되는 것은 뺌(`8-service.md`) |
+| warn | Service 분석의 경고 | 되돌리지 않는 예외, 요청끼리 섞일 수 있는 필드 등. `8-service.md` 8.6 |
 | warn | 연결된 SQL 이 없는 매퍼 메서드 | 매퍼인데 SQL이 없음 |
 | warn | @Qualifier 로 지정한 빈이 없음 | 이름과 맞는 빈이 없음 |
 | warn | 조건이 비면 전체를 바꾸는 SQL | 모든 조건을 끄면 WHERE가 없거나 `1=1`뿐인 수정, 삭제 |
