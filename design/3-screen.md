@@ -16,7 +16,7 @@
 | 8 | 소스 보기, 보고서, 지난 분석, 테마 | 다시 열었을 때 소스가 열림 |
 | 9 | `popup.js`: 우클릭 메뉴, SQL 분석 창, 폭 조절 (3.10) | 창을 옮기고 줄인 뒤 다시 열면 그 자리 그 크기 |
 
-불러오는 순서: `vendor/dagre.js` → `vendor/sql.js`(`DynSql.render lines eachNode shape paint`) → `describe.js` → `graph.js` → `popup.js` → `app.js`. `app.js`가 불리자마자 시작하므로 `popup.js`가 먼저여야 합니다. 모두 일반 스크립트입니다. `eachStep`은 `describe.js`에도 같은 규칙으로 둡니다.
+불러오는 순서: `vendor/dagre.js` → `vendor/sql.js`(`DynSql.render lines eachNode shape paint eachItem outs`) → `describe.js` → `graph.js` → `popup.js` → `service.js` → `app.js`. `app.js`가 불리자마자 시작하므로 `popup.js`가 먼저여야 합니다. 모두 일반 스크립트입니다. `eachStep`은 `describe.js`에도 같은 규칙으로 둡니다.
 
 ```html
 <header> <strong>SagaViewer</strong> #open(폴더 열기, primary) #past(지난 분석) #add(폴더 추가) #rescan(다시 분석) #where .grow #export(보고서 저장) #theme(테마) </header>
@@ -211,7 +211,7 @@ out 에서 화면(o)을 만나면 멈춘다
 | `publish` / `ext` | `메시지 X 보내기` / `다른 서버 호출 POST /주소 Feign` |
 | `choice` | `X 의 구현 N개 중 하나`, Job·Step·Flow면 `등록된 Job N개 중 이름에 맞는 것`, 아니면 `조건이나 이름에 따라 아래 중 하나` |
 | `switch` | `x 값에 따라` |
-| catch가 비었을 때 | `오류가 나면 아무것도 하지 않음` |
+| catch가 비었을 때 | `오류가 나면 기록만 하거나 그냥 넘어감` |
 
 worker가 6개를 넘으면 `외 N개`로 줄입니다.
 
@@ -252,7 +252,8 @@ worker가 6개를 넘으면 `외 N개`로 줄입니다.
 ### 우클릭 메뉴
 
 - 그림의 SQL 노드(`data-id`), 왼쪽 목록(`data-node`), 설명 안의 링크(`data-go`)가 `q:`로 시작하고 그 SQL이 있으면 메뉴 `SQL 분석`을 띄웁니다. SQL 설명의 빈 곳이나 본문에서도 됩니다. 단, 글자를 골라 둔 상태면 복사하려는 것이므로 원래 메뉴를 둡니다.
-- SQL이 아닌 곳에서는 아무것도 막지 않습니다.
+- 메서드(`j:`)와 API(`e:`)에서는 `Service 분석`이나 `메서드 분석`을 띄웁니다. 내용은 `8-service.md`에 있습니다.
+- 그 밖의 곳에서는 아무것도 막지 않습니다.
 - 메뉴가 화면 밖으로 나가지 않게 놓고 첫 항목에 초점을 줍니다. 키보드의 메뉴 키로 열어 좌표가 없으면 그 요소 바로 아래에 둡니다. 다른 곳을 누르거나, 스크롤하거나, 창이 초점을 잃거나, Esc를 누르면 닫습니다.
 
 ### 창
@@ -263,13 +264,14 @@ worker가 6개를 넘으면 `외 N개`로 줄입니다.
 | 왼쪽 | `SQL`(종류별 색, 조건이 붙인 부분은 바탕색), `살펴볼 곳 N개`, `짜임새` |
 | 오른쪽(330px) | 조건 목록, `SQL이 쓰는 값`, `점검`(이 SQL의 점검 항목), `이어지는 API, 배치, 스케줄`, `닿는 화면`, `부르는 곳`, `정보` |
 
+- 틀은 `framePop({ kind, name, tip, copy, flow, box, main, side, again })`이 만들고 Service 분석과 함께 씁니다. 창 안에서 다른 분석으로 옮겨 가면 `S.pops`에 쌓고 제목 앞에 `← 이전`을 보입니다.
 - 창은 하나만 띄웁니다. 떠 있는 동안에도 뒤의 화면을 쓸 수 있고, 안의 링크를 누르면 뒤의 흐름 탭이 바뀝니다. 새로 분석하거나 지난 분석으로 가면 닫습니다.
 - 처음 크기는 화면의 82%(최대 1080×720), 가운데. 가장 작게 460×300. 화면 가장자리에서 8px 안쪽에만 놓입니다.
 - 제목을 끌면 옮겨집니다. 가장자리 네 곳과 모서리 네 곳(`data-rs` = `n s e w nw ne sw se`, 8px과 14px)을 끌면 크기가 바뀝니다. 왼쪽이나 위를 끌 때 반대쪽 끝은 움직이지 않습니다.
 - 놓을 때 `settings.pop`에 저장합니다. 창 크기가 바뀌면 다시 안쪽으로 넣습니다.
 - 창의 폭이 720px 이하면(`@container`) 왼쪽과 오른쪽을 위아래로 놓습니다.
 - 겹치는 순서: 흐름 탭의 경계 3, SQL 분석 창 6, 소스 창 7, 메뉴 8, 알림 9.
-- 복사는 `window.runtime.ClipboardSetText`, 없으면 `navigator.clipboard`. 끝나면 `SQL을 복사했습니다.`, 실패하면 `복사하지 못했습니다. SQL을 골라 Ctrl+C로 복사하세요.`
+- 복사는 `window.runtime.ClipboardSetText`, 없으면 `navigator.clipboard`. 끝나면 `복사했습니다.`, 실패하면 `복사하지 못했습니다. 내용을 골라 Ctrl+C로 복사하세요.`
 
 ### 짜임새
 
