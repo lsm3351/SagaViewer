@@ -101,7 +101,7 @@ id = 20260102-150405-000 (밀리초),  정규식 ^\d{8}-\d{6}-\d{3}$
 | 묶음 | 입력 | 옵션 |
 |---|---|---|
 | `frontend/vendor/engine.js` | `engine/worker.js` | `--bundle --format=iife --minify --charset=utf8` |
-| `frontend/vendor/sql.js` | `engine/ui.js`(`self.DynSql = { render, lines, eachNode, shape, paint }`) | 같음 |
+| `frontend/vendor/sql.js` | `engine/ui.js`(`self.DynSql = { render, lines, eachNode, shape, paint, eachItem, outs }`) | 같음 |
 | `frontend/vendor/dagre.js` | `engine/dagre.js`(`window.dagre = …`) | `--bundle --format=iife --minify` |
 
 ```powershell
