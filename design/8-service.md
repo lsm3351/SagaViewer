@@ -84,7 +84,7 @@ back.classes[패키지.클래스] = {
   deps: [{ field, type, q, how, to: [이름], n, miss, at, d 설명, own, used: [메서드 번호] }],
   state: [{ name, type, at, by: [메서드 번호] }], hints, notes, up: [[이름, fqn, 번호]], methods: [메서드] }
 메서드 = { n, i 번호, ps: [[이름, 타입, 뜻, 쓰지 않음]], ret, mod, st, at, end, annos, thr, doc: { d, r, t, from },
-  tx: { own, ro, new, roll: [예외], text } | { config } , txo 부르는 쪽에 트랜잭션이 있음, js: [흐름 번호],
+  tx: { own, ro, new, roll: [예외], text } | { config } , txo 부르는 쪽에 트랜잭션이 있음, txb 배치 Step 안, js: [흐름 번호],
   steps, cut, broken, cx 갈래 수, deep 가장 깊은 중첩, lines, hints: [[수준, 이름, 글, 줄]], notes: [[줄, 'todo'|'code', 글]] }
 back.methods[j].d = [fqn, 번호]
 ```
@@ -111,7 +111,7 @@ back.methods[j].d = [fqn, 번호]
 - 코드(`t`)는 소스에서 그대로 자릅니다. 주석을 빼고, 줄바꿈은 빈칸 하나로, 따로 풀어 쓰는 람다와 익명 클래스의 본문은 `{ … }`로 줄입니다. 260자까지.
 - `forEach map filter flatMap anyMatch peek removeIf …`에 넘긴 람다는 `loop`, 나머지 블록 람다는 `fn`. 식 하나짜리 람다는 SQL이나 호출이 있을 때만 `loop`로 풉니다.
 - `log.x()`, `System.out`, `printStackTrace`는 `log`.
-- `r`: `{ q, in, many }`, `{ x, many }`, `{ p }`, `{ n 이름, c fqn, m 번호, j, d 설명, own, at }`. `many`는 반복 안. DTO의 `get set is has with builder build of`는 뺍니다.
+- `r`: `{ q, in, many }`, `{ x, many }`, `{ p }`, `{ n 이름, c fqn, m 번호, j, d 설명, own, alt 구현 수, at }`. `many`는 반복 안. DTO의 `get set is has with builder build of`는 뺍니다.
 - `g`: `[[코드, 값, 뜻]]`, 8개까지. `static final` 상수와 인터페이스 상수는 값, enum은 첫 인자, getter는 필드의 뜻.
 
 ## 8.5 SQL에 들어가는 값 `in`
@@ -133,9 +133,9 @@ SQL이 쓰는 이름마다 `[이름, 종류, 글, 줄, 조건, 뜻]`. 이름을 
 | 수준 | 이름 | 조건 |
 |---|---|---|
 | warn | `되돌리지 않는 예외` | `@Transactional`에 `rollbackFor`가 없고 저장이 있는데 검사 예외를 던짐. **`throws`에 검사 예외가 있거나 `@SneakyThrows`일 때만** |
-| warn | `오류를 잡아 되돌려지지 않음` | 트랜잭션 안에서 저장한 try의 catch가 던지지도 `setRollbackOnly`도 하지 않음. `DuplicateKeyException`, `DataIntegrityViolationException`만 잡으면 info |
-| warn | `읽기 전용 트랜잭션에서 저장` | `readOnly = true`인데 안쪽까지 저장 SQL이 있음 |
-| warn | `트랜잭션 없는 여러 건 저장` | 자기와 부르는 쪽 모두 트랜잭션이 없고 **한 번에 실행되는 저장**이 2개 이상. `if / else`, `switch`는 많은 쪽 하나만, 먼저 끝나는 갈래는 나머지와 나눠 셈. 반복은 2배 |
+| warn | `오류를 잡아 되돌려지지 않음` | 트랜잭션 안에서 저장한 try의 catch가 던지지도 `setRollbackOnly`도 하지 않음. **다른 빈의 `@Transactional` 메서드 안에서 저장한 것은 세지 않음**(스프링이 되돌릴 것으로 표시하므로). `DuplicateKeyException`, `DataIntegrityViolationException`만 잡으면 info |
+| warn | `읽기 전용 트랜잭션에서 저장` | `readOnly = true`인데 안쪽까지 저장 SQL이 있음. `REQUIRES_NEW` 메서드 안은 뺌 |
+| warn | `트랜잭션 없는 여러 건 저장` | 아래 "여러 건 저장 세기" |
 | warn | `요청끼리 섞일 수 있는 필드` | 빈의 필드에 매개변수에서 온 값을 담음 |
 | warn | `문자열을 ==로 비교` | 한쪽이 문자열 글자 |
 | warn | `적용되지 않는 @Async` 등 | 같은 클래스의 `@Async @Cacheable @CacheEvict @CachePut @Retryable` 메서드를 직접 부름 |
@@ -150,6 +150,22 @@ SQL이 쓰는 이름마다 `[이름, 종류, 글, 줄, 조건, 뜻]`. 이름을 
 | info | `쓰지 않는 주입`, `쓰지 않는 변수` | 안쪽 클래스, 초기화 블록, 생성자에서 쓰면 뺌. try로 연 자원도 뺌 |
 | info | `설명과 다른 매개변수` | 구현의 `@param` 이름이 실제에 없음 |
 | info | `복잡한 메서드` | 갈래 20개, 150줄, 중첩 5단계 중 하나를 넘음 |
+
+### 여러 건 저장 세기
+
+`@Transactional`을 쓰는 프로젝트에서, 자기에게도 부르는 쪽에도 트랜잭션이 없고 한 번 부를 때 저장하는 곳이 2곳 이상이면 지적합니다. 모든 클래스를 읽은 뒤에 봅니다.
+
+- 저장 SQL은 1. 부르는 메서드는 **트랜잭션이 있으면 0**, 없고 안쪽까지 저장이 있으면 1입니다. 안에서 여러 번이어도 1인 까닭은 그 메서드에서 따로 지적하기 때문입니다.
+- `if / else`와 `switch`는 많은 쪽 하나만 셉니다. `return`이나 `throw`로 끝나는 갈래는 나머지 문장과 견줍니다. 구현이 여럿이면 하나만. 반복은 2배.
+- **Spring Batch가 트랜잭션을 거는 곳**은 트랜잭션이 있는 것으로 봅니다: `Tasklet`, `ItemReader`, `ItemProcessor`, `ItemWriter`(Stream 포함), Step 안의 람다. 화면에는 `Spring Batch가 처리 단위마다 겁니다.`
+- 안쪽으로 따라갈 때는 메서드마다 한 번만 지나갑니다. 길마다 세면 호출이 얽힌 프로젝트에서 끝나지 않습니다(층마다 3개씩 25층이면 길이 3의 25제곱).
+
+### 점검 탭에 올리기
+
+- **warn만** `back.issues`에 더하고 info는 창에서만 보입니다. `ref: { kind: 'svc', id: 'fqn#번호', name: '클래스.메서드' }`. 클래스의 지적이면 번호가 비고 이름은 클래스입니다. 대상을 누르면 분석 창이 열립니다.
+- API 단위 점검 `트랜잭션 없는 여러 건 쓰기`와 겹치는 `트랜잭션 없는 여러 건 저장`은 올리지 않습니다. 그 API에서 트랜잭션 없이 이어지는 메서드면 겹친 것입니다.
+- 거꾸로 API 단위 점검은, 이어지는 메서드 중 위의 방법으로 2곳 이상인 것이 하나도 없으면 지웁니다. 갈라져 하나만 저장하는 API입니다.
+- 끝나면 warn이 앞에 오도록 다시 늘어놓습니다.
 
 필드 점검에서 빼는 것: `final`, `volatile`, `ThreadLocal`, `Atomic*`, `@Value`, 주입 필드, 배치 콜백 클래스, `@Scope` 붙은 클래스, `synchronized` 안, `if (필드 == null)` 안, `set* init* start open refresh* reload*`와 `@PostConstruct` 메서드.
 
@@ -195,7 +211,7 @@ SQL 아래에는 접힌 `넣는 값 N개와 SQL 보기`(넣지 않은 값이 있
 
 `끝나는 곳` 표: `언제`, `결과`, `위치`. 조건이 없으면 `끝까지 가면`. void면 `돌려주는 값 없음`을 더합니다.
 
-`트랜잭션`: `없음`, `없음. 부르는 쪽의 트랜잭션 안에서 실행됩니다.`, `공통 설정으로 적용`, 또는 애너테이션 글자와 되돌리는 예외(`RuntimeException과 Error가 나면 되돌립니다. 검사 예외는 되돌리지 않습니다.`).
+`트랜잭션`: `없음`, `없음. 부르는 쪽의 트랜잭션 안에서 실행됩니다.`, `공통 설정으로 적용`, `Spring Batch가 처리 단위마다 겁니다.`, 또는 애너테이션 글자와 되돌리는 예외(`RuntimeException과 Error가 나면 되돌립니다. 검사 예외는 되돌리지 않습니다.`).
 
 ### 클래스 전체
 
