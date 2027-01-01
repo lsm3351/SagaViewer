@@ -1,6 +1,6 @@
 # SagaViewer 설계 문서
 
-이 문서와 `design/` 폴더의 상세 설계만 보고 프로그램을 처음부터 다시 만들 수 있습니다. 기준 버전은 1.5.1입니다.
+이 문서와 `design/` 폴더의 상세 설계만 보고 프로그램을 처음부터 다시 만들 수 있습니다. 기준 버전은 1.6.0입니다.
 
 ## 0. 다시 만드는 사람(또는 AI 세션)에게
 
@@ -17,6 +17,8 @@
 | `design/2-back-engine.md` | Java 파서, 빈 주입, 배치, SQL, 진입점 | 9단계 |
 | `design/5-cases-back.md` | 백엔드 입력 → 기대 결과 28개, SQL 표 | 9단계의 테스트 |
 | `design/7-example-back.md` | 백엔드 예제 프로젝트와 전체 결과 | 9단계 끝 |
+| `design/8-service.md` | Service 분석: 문장, 주석, SQL에 들어가는 값, 살펴볼 곳, 화면 | 9단계 뒤 |
+| `design/9-example-service.md` | Service 분석 예제와 전체 결과 | 9단계 뒤의 테스트 |
 
 - 16장의 순서대로 만들고, 단계마다 사례를 테스트로 옮겨 통과시킨 뒤 넘어갑니다. 한 번에 문서를 모두 읽지 말고 그 단계의 것만 읽습니다.
 - **예제의 기대 결과는 실제 프로그램이 낸 값입니다.** 다르면 문서가 아니라 만든 쪽을 고칩니다. 테스트를 결과에 맞춰 고치지 않습니다.
@@ -78,9 +80,10 @@ engine/
   java/dynamic.js  java/params.js   MyBatis 조건과 받는 값
   java/shape.js    SQL 한 문장의 짜임새 ("SQL 분석" 창)
   java/paint.js    SQL 을 종류별로 색칠하려고 나누기
+  java/comments.js java/detail.js java/outline.js   서비스 메서드를 문장마다 읽기
   ui.js            화면에서 조건을 켜고 끌 때와 SQL 분석 창에서 쓰는 함수
 frontend/
-  index.html  style.css  app.js  describe.js  graph.js  popup.js  vendor/
+  index.html  style.css  app.js  describe.js  graph.js  popup.js  service.js  vendor/
 dev-server.mjs   브라우저로 화면을 확인하는 개발용 서버 (포트 5199)
 test/            엔진 테스트와 예제 프로젝트(complex, backend)
 winres/          아이콘, 버전 정보
@@ -413,6 +416,10 @@ AOP 설정으로 트랜잭션을 한꺼번에 적용하는 프로젝트에서는
 - SQL을 우클릭하면 `SQL 분석` 메뉴가 나옵니다. 창은 하나만 띄우고, 제목을 끌어 옮기고 가장자리 여덟 곳을 끌어 크기를 바꿉니다. 테이블과 조인 조건, 찾는 조건, 바꾸는 값, 서브쿼리, 살펴볼 곳을 보여 주며, 조건을 켜고 끄면 다시 분석합니다.
 - 흐름 탭의 왼쪽 목록과 오른쪽 설명, 소스 창, SQL 분석 창의 안쪽 경계는 끌어서 폭을 바꿉니다. 크기와 위치는 설정에 기억합니다. 자세한 것은 `design/3-screen.md` 3.10에 있습니다.
 
+### Service 분석 창 `service.js`
+
+- 메서드를 우클릭하면 나옵니다. 메서드의 모든 문장을 순서대로 풀고, 소스의 주석을 단계와 매개변수, 필드의 뜻으로 붙입니다. SQL에 들어가는 값이 어디서 온 것인지, 메서드가 언제 어떻게 끝나는지, 살펴볼 곳을 함께 보여 줍니다. 클래스 전체도 볼 수 있습니다. 자세한 것은 `design/8-service.md`에 있습니다.
+
 ### 설명 `describe.js`
 
 step 트리를 순서 있는 한국어 문장으로 바꿉니다. 예: "오면 실행 (진행 중이던 이전 실행은 취소)", "서버 호출 GET /order". saga, 액션, 메서드 이름은 누르면 이동하고, 회색 `파일:줄`을 누르면 소스가 열립니다. 소스 글자는 반드시 이스케이프합니다.
@@ -587,7 +594,7 @@ go build -trimpath -tags "desktop,production,wv2runtime.error" -ldflags "-s -w -
 - 실제 대형 프로젝트로 검증하면서 미확인 항목을 줄이는 작업이 남아 있습니다.
 - 후보: 두 분석 결과 비교, 라이브러리 동작을 설정 파일로 추가하는 기능.
 
-**1.5.1에서 확인한 한계** (다시 만들 때 고쳐도 되지만, 기준 예제의 결과는 바뀌면 안 됩니다)
+**1.6.0에서 확인한 한계** (다시 만들 때 고쳐도 되지만, 기준 예제의 결과는 바뀌면 안 됩니다)
 
 | 형태 | 지금 결과 |
 |---|---|
