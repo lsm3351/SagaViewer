@@ -31,6 +31,7 @@ dynamic.js  parseDynamic(body, at, find)  render(nodes, on) → [{ s, n }]  line
 params.js   readConditions(S)  whereOf(sql)
 shape.js    shape(sql) → { kind, blocks } | null  TOKEN     // 화면의 SQL 분석 창에서만 쓴다
 paint.js    paint(segs, tables) → [글자, 조건 번호, 종류][]     // 화면에서 SQL 을 색칠할 때만 쓴다
+comments.js detail.js outline.js   메서드를 문장마다 읽기. 8-service.md
 spring.js   class Spring(files, 파일 번호 시작값) { load(onProgress), entries(), rest(), list, stmts, … }
 model.js    analyzeBack(files, offset, onProgress) → back   linkApis(model)
 ```
@@ -75,6 +76,8 @@ pick(t):
 ```
 
 ## 2.1 Java 파서 `java/parse.js`
+
+문장과 식의 글자 위치(`p`, `z`)와 주석을 처음부터 남기는 것이 좋습니다. Service 분석에서 씁니다(`8-service.md` 8.1). 호출이 무엇으로 이어졌는지의 기록(`S.notes`)도 같은 문서 8.2에 있습니다.
 
 `parseJava(text)`는 `{ pkg, imports: [{ name, static, star }], types, errors, text }`를 돌려줍니다. 정규식 하나로 토큰을 나누고(공백과 주석은 버림) 재귀 하강으로 읽습니다. `>>`, `>>>`, `>=`는 `>` 토큰을 붙어 있는지 보고 식에서만 합칩니다.
 
