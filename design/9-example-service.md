@@ -1,6 +1,6 @@
 # 9. 기준 예제: Service 분석
 
-아래 파일로 프로젝트를 만들어 분석하고, 결과와 **한 줄씩** 비교합니다. 결과는 1.6.0 분석기가 실제로 낸 것을 글로 옮긴 것입니다. 이름은 모두 가상입니다. 줄 번호는 파일의 줄입니다.
+아래 파일로 프로젝트를 만들어 분석하고, 결과와 **한 줄씩** 비교합니다. 결과는 1.6.1 분석기가 실제로 낸 것을 글로 옮긴 것입니다. 이름은 모두 가상입니다. 줄 번호는 파일의 줄입니다.
 
 읽는 법: `줄 [종류] 변수:타입 ← 코드   // 주석   뜻 [[코드, 값, 뜻]]`. `·`는 넣는 값, `SQL … {이름=종류:글@줄 when 조건 «뜻»}`은 SQL에 들어가는 값, `×`는 항목마다 실행, `→`는 부르는 메서드(`#`는 번호, `j`는 흐름), `~`는 case나 catch, `!`는 살펴볼 곳, `#`는 주석에 남은 것.
 
@@ -650,7 +650,32 @@ public void either(V v) { if (v.getNo() == null) { m.ins(v); return; } m.upd(v);
 public void skip() { try { m.cnt(1L); } catch (Exception ignored) { } try (V r = m.one(1L)) { m.cnt(2L); } }
 ```
 
-## 9.4 주석 읽기
+## 9.4 점검 탭에 올라가는 것
+
+| 예제 | 경고 (종류, 대상, 줄) |
+|---|---|
+| 9.1 | 요청끼리 섞일 수 있는 필드 `OrderServiceImpl` 71 / 문자열을 ==로 비교 `OrderServiceImpl.checkStatus` 67 / 되돌리지 않는 예외 `OrderServiceImpl.closeAll` 87 |
+| 9.2 | 트랜잭션 없는 여러 건 쓰기 `GET /a` / 읽기 전용 트랜잭션에서 저장 `S1.ro` / 적용되지 않는 @Async `S1.build` / 직접 만든 스프링 빈 `S1.build` |
+
+9.1의 `OrderController.cancel`은 나오지 않아야 합니다. 저장이 여러 건이지만 `@Transactional`인 `OrderServiceImpl.cancel` 안에서 일어납니다.
+
+9.2의 `V`, `M`에 아래를 더했을 때의 결과입니다.
+
+```java
+@Service class In  { @Transactional void two(V v) { m.ins(v); m.upd(v); }   @Transactional(propagation = REQUIRES_NEW) void log(V v) { m.ins(v); }
+                     void raw(V v) { m.ins(v); m.upd(v); }                  void one(V v) { m.ins(v); } }
+@Service class Out { void call(V v) { in.two(v); }   void chain(V v) { in.raw(v); }   void sum(V v) { in.one(v); m.upd(v); }
+                     @Transactional(readOnly = true) void ro(V v) { in.log(v); }
+                     @Transactional void safe(V v) { try { in.two(v); } catch (Exception e) { log.warn("x", e); } }
+                     @Transactional void lost(V v) { try { in.raw(v); } catch (Exception e) { log.warn("x", e); } } }
+class W implements ItemWriter<V> { void write(List<? extends V> l) { for (V v : l) m.ins(v); in.raw(l.get(0)); } }     // Step 에 등록됨
+@RestController: GET /call → out.call,  GET /chain → out.chain,  GET /alt → if (…) in.one(v); else in.one(v);
+```
+
+- 창에서 경고가 나오는 것은 `Out.sum`(여러 건 저장)과 `Out.lost`(오류를 잡아 되돌려지지 않음)뿐입니다. `In.raw`는 배치에서도 부르므로 트랜잭션 안일 수 있어 말하지 않습니다.
+- 점검 탭에는 여기에 `GET /chain`(여러 건 쓰기)이 더해집니다.
+
+## 9.5 주석 읽기
 
 | 주석 | 결과 |
 |---|---|
